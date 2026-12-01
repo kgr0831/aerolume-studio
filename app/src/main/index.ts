@@ -13,6 +13,7 @@ app.commandLine.appendSwitch('force_high_performance_gpu')
 app.commandLine.appendSwitch('enable-unsafe-swiftshader')
 // AEROLUME_SOFTWARE_GL=1: render with SwiftShader (CPU) even where the GPU process cannot start (macOS VMs, CI)
 if (process.env.AEROLUME_SOFTWARE_GL) {
+  app.commandLine.appendSwitch('use-gl', 'angle')
   app.commandLine.appendSwitch('use-angle', 'swiftshader')
   app.commandLine.appendSwitch('ignore-gpu-blocklist')
 }

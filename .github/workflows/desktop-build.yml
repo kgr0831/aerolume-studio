@@ -47,10 +47,11 @@ jobs:
           AEROLUME_SNAPSHOT_JS="localStorage.setItem('onboarded','1')" "$BIN"
           # 2nd launch: run the Seoul demo in the 3D simulator, assert from inside the app.
           # The Intel runner is a VM with no usable GPU: render the 3D view with SwiftShader (CPU) there.
-          if [ "$(uname -m)" != "arm64" ]; then export AEROLUME_SOFTWARE_GL=1; fi
+          if [ "$(uname -m)" != "arm64" ]; then export AEROLUME_SOFTWARE_GL=1 ELECTRON_ENABLE_LOGGING=1; fi
           AEROLUME_SNAPSHOT=$PWD/mac-seoul-demo.png AEROLUME_SNAPSHOT_OUT=$PWD/mac-smoke.json AEROLUME_SNAPSHOT_DELAY=35000 \
-          AEROLUME_SNAPSHOT_JS="(async()=>{const a=window.__aerolume;await a.loadSeoulDemo();a.useStudio.setState({screen:'simulate',playing:true});a.clock.t=60;await new Promise(r=>setTimeout(r,4000));const s=a.useStudio.getState();return {arch:navigator.userAgent,platform:window.api.platform,drones:s.plan&&s.plan.droneCount,duration:s.plan&&s.plan.duration,violations:s.metrics&&s.metrics.violations.length,minSeparation:s.metrics&&s.metrics.minSeparation,sites:s.siteIds,info:await window.api.appInfo()}})()" "$BIN"
+          AEROLUME_SNAPSHOT_JS="(async()=>{const a=window.__aerolume;await a.loadSeoulDemo();a.useStudio.setState({screen:'simulate',playing:true});a.clock.t=60;await new Promise(r=>setTimeout(r,4000));const s=a.useStudio.getState();return {arch:navigator.userAgent,platform:window.api.platform,drones:s.plan&&s.plan.droneCount,duration:s.plan&&s.plan.duration,violations:s.metrics&&s.metrics.violations.length,minSeparation:s.metrics&&s.metrics.minSeparation,sites:s.siteIds,info:await window.api.appInfo()}})()" "$BIN" 2> mac-chromium.log
           cat mac-smoke.json
+          grep -iE "gpu|angle|swiftshader|vulkan|webgl|metal" mac-chromium.log | sort | uniq -c | sort -rn | head -40 || true
           node -e "const r=require('./mac-smoke.json'); if(r.platform!=='darwin'||!(r.drones>0)||r.violations!==0) {console.error('smoke test failed', r); process.exit(1)} console.log('mac smoke OK')"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -61,6 +62,7 @@ jobs:
             app/dist/*.dmg
             app/mac-*.png
             app/mac-smoke.json
+            app/mac-chromium.log
           if-no-files-found: ignore
 
   web-demo:
