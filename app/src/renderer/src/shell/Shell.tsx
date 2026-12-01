@@ -296,7 +296,8 @@ export function Shell({ children, commands, gpu }: { children: ReactNode; comman
       <div className="flex-1 flex min-h-0">
         <Rail />
         <main className="relative flex-1 min-w-0 bg-viewport">
-          <AnimatePresence mode="wait">
+          {/* sync, not "wait": two quick screen switches (demo → simulate) left "wait" stuck on a blank screen; screens are absolute, so they crossfade */}
+          <AnimatePresence>
             <motion.div
               key={screen}
               className="absolute inset-0"

@@ -5,8 +5,8 @@
 | 산출물 | 위치 |
 | --- | --- |
 | 다운로드 | **https://github.com/kgr0831/aerolume-studio/releases/latest** — Windows `.exe`, macOS `.dmg`(Apple Silicon / Intel), SHA256SUMS |
-| Windows 설치본 | `AerolumeStudio-2.0.1-win-x64-setup.exe` (159 MB, 코드 서명 인증서 없음 → 첫 실행 시 "추가 정보 → 실행") |
-| macOS 앱 | `AerolumeStudio-2.0.1-mac-arm64.dmg` / `-mac-x64.dmg` (GitHub Actions macOS 러너에서 빌드·실행 검증, ad-hoc 서명·공증 전 → 첫 실행 시 "그래도 열기") |
+| Windows 설치본 | `AerolumeStudio-2.0.2-win-x64-setup.exe` (159 MB, 코드 서명 인증서 없음 → 첫 실행 시 "추가 정보 → 실행") |
+| macOS 앱 | `AerolumeStudio-2.0.2-mac-arm64.dmg` / `-mac-x64.dmg` (GitHub Actions macOS 러너에서 빌드·실행 검증, ad-hoc 서명·공증 전 → 첫 실행 시 "그래도 열기") |
 | 소스 저장소 | https://github.com/kgr0831/aerolume-studio (CI: Windows·macOS 빌드 + macOS 실행 스모크 테스트) |
 | 팀 서버 (SaaS 백엔드) | `server/aerolume-server.mjs` + `server/README.md` (사본: `deliverables/final/team-server/`) |
 | 웹 데모 (보조) | https://kgr0831.github.io/aerolume-studio/ (같은 UI의 브라우저 빌드, CI가 배포, Edge로 열어 검증: `app/tests/web/pagecheck.mjs`) · 정적 파일 `deliverables/final/web-demo/` |

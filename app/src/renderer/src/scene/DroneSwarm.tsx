@@ -1,8 +1,9 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { ShowPlan } from '@shared/types'
 import { samplePlan } from '@renderer/core/show/plan'
+import { claimShowLight, releaseShowLight, SHOW_LIGHTS } from '@renderer/core/geo/materials'
 
 interface Props {
   plan: ShowPlan
@@ -18,6 +19,9 @@ interface Props {
 }
 
 const TRAIL = 24
+/** lighting power per unit of drone colour x intensity (tuned by eye: a visible wash within ~300 m, faint beyond) */
+const SHOW_POWER = 9
+const centre = new THREE.Vector3()
 
 /** All drones in one instanced draw call; colours above 1.0 bloom. */
 export function DroneSwarm({ plan, time, intensity = 2.2, size = 0.55, trails = false, wind = 0 }: Props): React.JSX.Element {
@@ -31,6 +35,13 @@ export function DroneSwarm({ plan, time, intensity = 2.2, size = 0.55, trails = 
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * TRAIL * 3), 3))
     return { g, head: 0 }
   }, [n])
+  // this swarm lights the venue (see SHOW_LIGHTS) through one of 4 slots
+  const slot = useRef(-1)
+  useEffect(() => {
+    const s = claimShowLight()
+    slot.current = s
+    return () => releaseShowLight(s)
+  }, [])
 
   useFrame(() => {
     const im = mesh.current
@@ -53,6 +64,20 @@ export function DroneSwarm({ plan, time, intensity = 2.2, size = 0.55, trails = 
     }
     im.instanceMatrix.needsUpdate = true
     if (im.instanceColor) im.instanceColor.needsUpdate = true
+
+    if (slot.current >= 0) {
+      let x = 0, y = 0, z = 0, q = 0, r = 0, g = 0, b = 0
+      for (let i = 0; i < n * 3; i += 3) {
+        x += buf.pos[i]; y += buf.pos[i + 1]; z += buf.pos[i + 2]
+        q += buf.pos[i] ** 2 + buf.pos[i + 1] ** 2 + buf.pos[i + 2] ** 2
+        r += buf.col[i]; g += buf.col[i + 1]; b += buf.col[i + 2]
+      }
+      x /= n; y /= n; z /= n
+      const radius = Math.sqrt(Math.max(q / n - x * x - y * y - z * z, 1))
+      centre.set(x, y, z).applyMatrix4(im.matrixWorld)
+      SHOW_LIGHTS.uShowPos.value[slot.current].set(centre.x, centre.y, centre.z, radius)
+      SHOW_LIGHTS.uShowCol.value[slot.current].set(r, g, b).multiplyScalar(intensity * SHOW_POWER)
+    }
 
     if (trails && trailRef.current) {
       const P = trail.g.attributes.position as THREE.BufferAttribute

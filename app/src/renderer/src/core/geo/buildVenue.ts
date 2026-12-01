@@ -63,16 +63,28 @@ const rnd = (i: number): number => frac(Math.sin(i * 127.1 + 311.7) * 43758.5453
 const upY = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number): number =>
   (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
 
+/** even-odd point-in-polygon on [x, z] points */
+function inside(ring: THREE.Vector2[], x: number, z: number): boolean {
+  let c = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]
+    const b = ring[j]
+    if (a.y > z !== b.y > z && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) c = !c
+  }
+  return c
+}
+
 // ---------------------------------------------------------------- buildings
 function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeometry {
   const B = g.buildings
   const xz = B.xz
   const NV = xz.length / 2
-  const pos = new Float32Array(NV * 5 * 3)
-  const nor = new Float32Array(NV * 5 * 3)
-  const uv = new Float32Array(NV * 5 * 2)
-  const info = new Float32Array(NV * 5 * 3)
-  const idx = new Uint32Array(NV * 12) // walls 6/edge + roof <= 6/vertex (holes)
+  const NX = NV * 5 + B.polys.length * 40 // + up to 2 rooftop boxes (20 vertices each) per building
+  const pos = new Float32Array(NX * 3)
+  const nor = new Float32Array(NX * 3)
+  const uv = new Float32Array(NX * 2)
+  const info = new Float32Array(NX * 3)
+  const idx = new Uint32Array(NV * 12 + B.polys.length * 60) // walls 6/edge + roof <= 6/vertex (holes) + boxes
   let v = 0
   let ii = 0
   let seed = 0
@@ -118,6 +130,7 @@ function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeomet
     const partBase = B.base[p]
     const bottom = partBase > 0 ? ground + partBase : g.terrain ? ground - 3 : 0
     const top = ground + height
+    const para = height >= 10 ? 1.1 : 0.5 // walls rise past the roof slab as a parapet (no windows there)
     let contour: THREE.Vector2[] = []
     const holes: THREE.Vector2[][] = []
     let vv = vert
@@ -130,28 +143,51 @@ function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeomet
         area += xz[2 * a] * xz[2 * b + 1] - xz[2 * b] * xz[2 * a + 1]
       }
       const flip = area > 0 !== (r === 0) // outer ring CCW (x,z maths orientation), holes CW
-      let u = 0
+      // OSM often maps a building twice (outline + building:part) with shared walls: push every ring out by a
+      // per-building few cm (mitred) so coincident faces never z-fight into stripes
+      const ox: number[] = []
+      const oz: number[] = []
       for (let k = 0; k < n; k++) {
         const a = flip ? vv + ((n - k) % n) : vv + k
-        const b = flip ? vv + ((n - k - 1 + n) % n) : vv + ((k + 1) % n)
-        const x0 = xz[2 * a]
-        const z0 = xz[2 * a + 1]
-        const x1 = xz[2 * b]
-        const z1 = xz[2 * b + 1]
+        ox.push(xz[2 * a])
+        oz.push(xz[2 * a + 1])
+      }
+      const eps = 0.03 + 0.3 * rnd(p * 7.13) // spread wide: two duplicates rarely land within depth precision
+      const nrm = ox.map((_, k) => {
+        const k1 = (k + 1) % n
+        const l = Math.hypot(ox[k1] - ox[k], oz[k1] - oz[k]) || 1e-6
+        return [(oz[k1] - oz[k]) / l, -(ox[k1] - ox[k]) / l]
+      })
+      const px = ox.slice()
+      const pz = oz.slice()
+      for (let k = 0; k < n; k++) {
+        const [ax, az] = nrm[(k - 1 + n) % n]
+        const [bx, bz] = nrm[k]
+        const mx = ax + bx
+        const mz = az + bz
+        const m = Math.max(mx * bx + mz * bz, 0.35) // 1 + cos(turn), clamped at sharp corners
+        px[k] = ox[k] + (mx / m) * eps
+        pz[k] = oz[k] + (mz / m) * eps
+      }
+      let u = 0
+      for (let k = 0; k < n; k++) {
+        const k1 = (k + 1) % n
+        const x0 = px[k]
+        const z0 = pz[k]
+        const x1 = px[k1]
+        const z1 = pz[k1]
         const len = Math.hypot(x1 - x0, z1 - z0) || 1e-6
-        const nx = (z1 - z0) / len
-        const nz = -(x1 - x0) / len
+        const [nx, nz] = nrm[k]
         const b0 = put(x0, bottom, z0, nx, 0, nz, u, bottom - ground)
         put(x1, bottom, z1, nx, 0, nz, u + len, bottom - ground)
-        put(x1, top, z1, nx, 0, nz, u + len, height)
-        put(x0, top, z0, nx, 0, nz, u, height)
+        put(x1, top + para, z1, nx, 0, nz, u + len, height + para)
+        put(x0, top + para, z0, nx, 0, nz, u, height + para)
         idx.set([b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2], ii)
         ii += 6
         u += len
       }
       const pts: THREE.Vector2[] = []
-      for (let k = 0; k < n; k++)
-        pts.push(new THREE.Vector2(xz[2 * (vv + k)], xz[2 * (vv + k) + 1]))
+      for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(px[k], pz[k]))
       if (r === 0) contour = pts
       else holes.push(pts)
       vv += n
@@ -159,11 +195,78 @@ function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeomet
     // roof
     const all = contour.concat(...holes)
     const rb = v
-    for (const q of all) put(q.x, top, q.y, 0, 1, 0, q.x, height)
+    for (const q of all) put(q.x, top + rnd(p * 7.13) * 0.15, q.y, 0, 1, 0, q.x, height) // offset: duplicate roofs too
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(contour, holes)) {
       const up = upY(all[a].x, all[a].y, all[b].x, all[b].y, all[c].x, all[c].y) > 0
       idx.set(up ? [rb + a, rb + b, rb + c] : [rb + a, rb + c, rb + b], ii)
       ii += 3
+    }
+    // rooftop penthouses (lift machine rooms, stair towers, water tanks): one per core on slabs, one on towers
+    if (height >= 18 && kind !== BuildingKind.Culture && kind !== BuildingKind.Heritage && contour.length >= 4) {
+      let cx = 0
+      let cz = 0
+      for (const q of contour) {
+        cx += q.x / contour.length
+        cz += q.y / contour.length
+      }
+      let ax = 1
+      let az = 0
+      let best = 0
+      for (let k = 0; k < contour.length; k++) {
+        const a = contour[k]
+        const b = contour[(k + 1) % contour.length]
+        const l = a.distanceTo(b)
+        if (l > best) [best, ax, az] = [l, (b.x - a.x) / l, (b.y - a.y) / l]
+      }
+      let L = 0
+      let W = 0
+      for (const q of contour) {
+        L = Math.max(L, Math.abs((q.x - cx) * ax + (q.y - cz) * az))
+        W = Math.max(W, Math.abs(-(q.x - cx) * az + (q.y - cz) * ax))
+      }
+      const bl = Math.min(Math.max(L * 0.32, 3.5), 11)
+      const bw = Math.min(W * 0.9, 7)
+      const bh = 3.2 + 1.6 * rnd(p)
+      const k0 = kind
+      const s0 = seed
+      const h0 = height
+      const offs = kind === BuildingKind.Apartment && L > 22 ? [-0.55, 0.55] : [0]
+      for (const o of offs) {
+        const bx = cx + ax * L * o
+        const bz = cz + az * L * o
+        if (bw < 3 || !inside(contour, bx, bz)) continue
+        kind = BuildingKind.Dim
+        seed = frac(s0 * 3.7 + o)
+        height = height + bh
+        const c = [
+          [-bl, -bw],
+          [bl, -bw],
+          [bl, bw],
+          [-bl, bw]
+        ].map(([u, w]) => [bx + (ax * u - az * w) / 2, bz + (az * u + ax * w) / 2])
+        let u = 0
+        for (let e = 0; e < 4; e++) {
+          const [x0, z0] = c[e]
+          const [x1, z1] = c[(e + 1) % 4]
+          const len = Math.hypot(x1 - x0, z1 - z0)
+          const nx = (z1 - z0) / len
+          const nz = -(x1 - x0) / len
+          const q0 = put(x0, top, z0, nx, 0, nz, u, h0)
+          put(x1, top, z1, nx, 0, nz, u + len, h0)
+          put(x1, top + bh, z1, nx, 0, nz, u + len, height)
+          put(x0, top + bh, z0, nx, 0, nz, u, height)
+          idx.set([q0, q0 + 2, q0 + 1, q0, q0 + 3, q0 + 2], ii)
+          ii += 6
+          u += len
+        }
+        const r0 = v
+        for (const [x, z] of c) put(x, top + bh, z, 0, 1, 0, x, height)
+        idx.set([r0, r0 + 2, r0 + 1, r0, r0 + 3, r0 + 2], ii)
+        ii += 6
+        kind = k0
+        seed = s0
+        height = h0
+      }
     }
     // aviation obstacle lights (KR: structures >= 60 m); flashing on the tall ones
     if (height >= 60) {
@@ -187,7 +290,7 @@ function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeomet
       for (const q of corners)
         lights.add(
           q.x * 0.97 + cx * 0.03,
-          top + 0.6,
+          top + para + 0.6,
           q.y * 0.97 + cz * 0.03,
           AVIATION,
           2.4,
@@ -876,7 +979,7 @@ export function buildVenueObject(g: VenueGeometry, opts: BuildOptions = {}): Ven
   }
 
   if (opts.sky !== false) {
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), M.skyMaterial())
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), M.skyMaterial(shared))
     ;(sky.material as THREE.Material).side = THREE.BackSide
     sky.frustumCulled = false
     add(sky, 'sky', -1000)
@@ -976,8 +1079,8 @@ export function buildVenueObject(g: VenueGeometry, opts: BuildOptions = {}): Ven
         ;(reflector.material as THREE.ShaderMaterial).uniforms.uTime.value = time
         if (buffer) {
           const rt = reflector.getRenderTarget()
-          const w = Math.max(256, Math.round(buffer.x * 0.38)) // ripples blur the reflection anyway
-          const h = Math.max(256, Math.round(buffer.y * 0.38))
+          const w = Math.max(256, Math.round(buffer.x * 0.7)) // sharp enough for drone pixels; ripples blur the rest
+          const h = Math.max(256, Math.round(buffer.y * 0.7))
           if (rt.width !== w || rt.height !== h) rt.setSize(w, h)
         }
       }

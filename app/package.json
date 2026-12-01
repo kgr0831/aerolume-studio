@@ -1,6 +1,6 @@
 {
   "name": "aerolume-studio",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "CV 기반 드론쇼 디자인·검증·서울 3D 시뮬레이션 데스크톱 스튜디오",
   "main": "./out/main/index.js",
   "author": "Aerolume",

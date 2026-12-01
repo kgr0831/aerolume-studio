@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { CameraControls } from '@react-three/drei'
-import { Bloom, EffectComposer, Noise, Vignette } from '@react-three/postprocessing'
+import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from '@react-three/postprocessing'
+import { ToneMappingMode } from 'postprocessing'
 import { AnimatePresence, motion } from 'motion/react'
 import * as THREE from 'three'
 import { MapPin, Camera, Wind, Plane, SlidersHorizontal, Box as BoxIcon, Eye, Upload, ChevronDown, ImagePlus, Download, Ship, Trees, Rocket } from 'lucide-react'
@@ -14,6 +15,8 @@ import { listVenues, OSM_ATTRIBUTION, SplatLayer, VenueScene } from '@renderer/c
 import { clock, useStudio } from '@renderer/state/store'
 import { DroneSwarm } from '@renderer/scene/DroneSwarm'
 import { Playback } from '@renderer/scene/ShowCanvas'
+import { FlyKeys } from '@renderer/scene/FlyKeys'
+import { ShowHazeEffect } from '@renderer/scene/ShowHaze'
 import { PlaybackBar } from '@renderer/ui/PlaybackBar'
 import { Badge, Button, Panel, Slider, Toggle, cx, ease, spring } from '@renderer/ui/kit'
 import { loadSeoulDemo } from '@renderer/state/demo'
@@ -26,7 +29,8 @@ export function Simulate(): React.JSX.Element {
   const [trails, setTrails] = useState(false)
   const [showBox, setShowBox] = useState(false)
   const [wind, setWind] = useState(3)
-  const [bloom, setBloom] = useState(1.5)
+  const [bloom, setBloom] = useState(1.2)
+  const [haze, setHaze] = useState(1)
   const [picker, setPicker] = useState(false)
   const [splat, setSplat] = useState<{ name: string; bytes: Uint8Array } | null>(null)
   const cam = useRef<CameraControls>(null)
@@ -36,6 +40,8 @@ export function Simulate(): React.JSX.Element {
   useEffect(() => {
     listVenues().then(setVenues)
   }, [])
+  // QA automation: aim the camera from scripts (window.__aerolume.camera.current.setLookAt(...))
+  useEffect(() => void Object.assign((window as unknown as { __aerolume?: object }).__aerolume ?? {}, { camera: cam }), [])
   const venue = venues.find((v) => v.id === venueId)
 
   // venue-local frame (x east, y up, z south). Each active launch site hosts one copy of the show,
@@ -107,9 +113,11 @@ export function Simulate(): React.JSX.Element {
 
   return (
     <div className="absolute inset-0">
-      <Canvas dpr={[1, 1.75]} gl={{ antialias: true, powerPreference: 'high-performance' }} camera={{ position: [0, 300, 900], fov: 42, near: 1, far: 30000 }} onCreated={({ gl }) => (gl.toneMapping = THREE.ACESFilmicToneMapping)}>
+      {/* HDR: the scene renders linear into half-float targets (MSAA x4), blooms on real highlights, then AgX tone maps */}
+      <Canvas dpr={[1, 2]} gl={{ antialias: false, powerPreference: 'high-performance' }} camera={{ position: [0, 300, 900], fov: 42, near: 1, far: 30000 }}>
         <color attach="background" args={['#0a0a0a']} />
         <CameraControls ref={cam} makeDefault minDistance={10} maxDistance={8000} maxPolarAngle={Math.PI * 0.49} smoothTime={0.6} />
+        <FlyKeys onMove={() => vpId !== 'free' && setVpId('free')} />
         <ambientLight intensity={0.12} />
         {venue && <VenueScene venueId={venue.id} anchor="venue" />}
         {venue && <OnControls key={venue.id + sites.map((x) => x.id).join()} run={overview} />}
@@ -125,14 +133,15 @@ export function Simulate(): React.JSX.Element {
                   <meshBasicMaterial color="#8f8f8f" wireframe transparent opacity={0.12} />
                 </mesh>
               )}
-              <LaunchPad drones={plan?.droneCount ?? 300} kind={site.kind} />
-              {plan && <DroneSwarm plan={plan} time={() => clock.t} trails={trails} wind={wind} intensity={2.4} size={0.9} />}
+              {plan && <DroneSwarm plan={plan} time={() => clock.t} trails={trails} wind={wind} intensity={3.2} size={0.9} />}
             </group>
           ))}
-        <EffectComposer multisampling={0}>
-          <Bloom intensity={bloom} luminanceThreshold={0.55} luminanceSmoothing={0.25} mipmapBlur radius={0.8} />
-          <Noise opacity={0.02} />
-          <Vignette offset={0.3} darkness={0.7} />
+        <EffectComposer multisampling={4}>
+          <Bloom intensity={bloom} luminanceThreshold={0.9} luminanceSmoothing={0.35} mipmapBlur radius={0.85} />
+          <Haze density={haze} />
+          <ToneMapping mode={ToneMappingMode.NEUTRAL} />
+          <Vignette offset={0.3} darkness={0.6} />
+          <Noise opacity={0.015} />
         </EffectComposer>
       </Canvas>
 
@@ -199,6 +208,9 @@ export function Simulate(): React.JSX.Element {
                 <ViewBtn key={vp.id} active={vpId === vp.id} onClick={() => fly(vp.id)} label={vp.nameKo} />
               ))}
             </div>
+            <p className="mt-2 text-[11px] leading-[16px] text-fg-subtle">
+              <span className="ae-num text-fg-muted">WASD</span> 이동 · <span className="ae-num text-fg-muted">Q/E</span> 높이 · <span className="ae-num text-fg-muted">Shift</span> 가속 · 드래그 회전
+            </p>
           </Panel>
         )}
       </div>
@@ -211,6 +223,7 @@ export function Simulate(): React.JSX.Element {
           </div>
           <Slider label="평균 풍속" value={wind} min={0} max={12} step={0.5} unit=" m/s" onChange={setWind} />
           <Slider label="블룸 강도" value={bloom} min={0.2} max={3} step={0.1} onChange={setBloom} format={(v) => v.toFixed(1)} />
+          <Slider label="대기 산란 (드론 빛 번짐)" value={haze} min={0} max={3} step={0.1} onChange={setHaze} format={(v) => v.toFixed(1)} />
           <Toggle label="라이트 페인팅 트레일" checked={trails} onChange={setTrails} />
           <Toggle label="쇼 박스 표시" checked={showBox} onChange={setShowBox} />
           <div className="rounded-lg border border-line-glass p-2.5 space-y-2">
@@ -309,25 +322,6 @@ export function Simulate(): React.JSX.Element {
   )
 }
 
-/** launch pad: a dark barge deck (or lawn mat) sized to the take-off grid, outlined by dim deck lights */
-function LaunchPad({ drones, kind }: { drones: number; kind: 'water' | 'park' }): React.JSX.Element {
-  const cols = Math.ceil(Math.sqrt(drones * 2))
-  const w = cols * 3 + 8, d = Math.ceil(drones / cols) * 3 + 8
-  const edge = useMemo(() => new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 1.2, d)), [w, d])
-  useEffect(() => () => edge.dispose(), [edge])
-  return (
-    <group position={[0, kind === 'water' ? 0.6 : 0.15, 0]}>
-      <mesh>
-        <boxGeometry args={[w, 1.2, d]} />
-        <meshBasicMaterial color={kind === 'water' ? '#0b1322' : '#101a10'} />
-      </mesh>
-      <lineSegments geometry={edge}>
-        <lineBasicMaterial color="#ffb547" transparent opacity={0.35} />
-      </lineSegments>
-    </group>
-  )
-}
-
 /** reconstructed photo as coloured points, posed at the viewpoint it was shot from */
 function ReconPoints({ recon }: { recon: { cloud: PointCloud; from: Vec3; yaw: number } }): React.JSX.Element {
   const geo = useMemo(() => {
@@ -342,6 +336,18 @@ function ReconPoints({ recon }: { recon: { cloud: PointCloud; from: Vec3; yaw: n
       <pointsMaterial size={2.2} sizeAttenuation vertexColors color="#8c8c8c" transparent opacity={0.85} depthWrite={false} toneMapped />
     </points>
   )
+}
+
+/** drone light scattered in the haze (see ShowHaze.ts); density is a multiplier of the calibrated level */
+function Haze({ density }: { density: number }): React.JSX.Element {
+  const camera = useThree((st) => st.camera)
+  const fx = useMemo(() => new ShowHazeEffect(camera), [camera])
+  useEffect(() => () => fx.dispose(), [fx])
+  useEffect(() => {
+    fx.density = 2e-4 * density
+  }, [fx, density])
+  // eslint-disable-next-line react/no-unknown-property -- R3F <primitive object>
+  return <primitive object={fx} />
 }
 
 /** runs once the CameraControls instance exists (avoids racing the canvas mount) */
