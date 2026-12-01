@@ -28,7 +28,7 @@ function pick(exts: string[]): Promise<{ name: string; data: ArrayBuffer } | nul
 
 export const webApi: AerolumeApi = {
   platform: 'web' as NodeJS.Platform,
-  appInfo: async () => ({ platform: 'web', version: '2.0.0-web', gpu: { webgpu: 'gpu' in navigator ? 'enabled' : 'unavailable' }, userData: 'browser localStorage' }),
+  appInfo: async () => ({ platform: 'web', version: '2.0.1-web', gpu: { webgpu: 'gpu' in navigator ? 'enabled' : 'unavailable' }, userData: 'browser localStorage' }),
   projects: {
     list: async () => Object.values(all()),
     load: async (id: string) => {
