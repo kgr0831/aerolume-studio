@@ -11,11 +11,12 @@ const isMac = process.platform === 'darwin'
 app.commandLine.appendSwitch('force_high_performance_gpu')
 // machines without a usable GPU (VMs, remote desktops) fall back to software WebGL instead of a blank 3D view
 app.commandLine.appendSwitch('enable-unsafe-swiftshader')
-// AEROLUME_SOFTWARE_GL=1: render on the CPU where the GPU process cannot start (VMs, CI). Windows/Linux: SwiftShader.
-// macOS VMs fail SwiftShader's Vulkan init, so use ANGLE's OpenGL backend (macOS ships a software GL renderer).
+// AEROLUME_SOFTWARE_GL=1: render with SwiftShader (CPU) where the GPU process cannot start (Windows/Linux VMs, RDP).
+// macOS builds allow only angle=metal|swiftshader, and SwiftShader's Vulkan init fails on GPU-less mac VMs
+// (GitHub Intel runners) — there the app shows the 3D fallback card instead.
 if (process.env.AEROLUME_SOFTWARE_GL) {
   app.commandLine.appendSwitch('use-gl', 'angle')
-  app.commandLine.appendSwitch('use-angle', isMac ? 'gl' : 'swiftshader')
+  app.commandLine.appendSwitch('use-angle', 'swiftshader')
   app.commandLine.appendSwitch('ignore-gpu-blocklist')
 }
 // Team workspace: projects live in a folder the user picks (e.g. a OneDrive / Dropbox / NAS share) so a team
