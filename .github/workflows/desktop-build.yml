@@ -1,6 +1,7 @@
-# Builds + verifies the desktop app on real Windows and macOS runners.
-# macOS: unsigned dmg (arm64 + x64), then launches the built .app, plays the Seoul demo and uploads a screenshot +
-# JSON assertions (plan exists, safety verdict, platform) so the mac build is verified by running it, not just packaging it.
+# Builds + verifies the desktop app on real Windows, Apple-silicon macOS and Intel macOS runners,
+# and publishes the browser build of the same UI (web demo) to GitHub Pages.
+# macOS jobs launch the built .app, play the Seoul demo and upload a screenshot + JSON assertions
+# (plan exists, no violations, platform), so each mac build is verified by running it.
 name: desktop-build
 on:
   workflow_dispatch:
@@ -12,9 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: app
@@ -37,24 +38,53 @@ jobs:
       - name: Launch the built mac app (smoke test)
         if: runner.os == 'macOS'
         run: |
-          APP=$(ls -d dist/mac-arm64/*.app | head -1)
+          # the .app for this runner's CPU: dist/mac-arm64 (Apple silicon) or dist/mac (Intel x64)
+          if [ "$(uname -m)" = "arm64" ]; then APP=$(ls -d dist/mac-arm64/*.app | head -1); else APP=$(ls -d dist/mac/*.app | head -1); fi
           BIN="$APP/Contents/MacOS/$(defaults read "$PWD/$APP/Contents/Info" CFBundleExecutable)"
-          echo "launching $BIN"
+          echo "arch $(uname -m), launching $BIN"
           # 1st launch: skip onboarding (stored in the app's localStorage)
           AEROLUME_SNAPSHOT=$PWD/mac-onboarding.png AEROLUME_SNAPSHOT_DELAY=6000 \
           AEROLUME_SNAPSHOT_JS="localStorage.setItem('onboarded','1')" "$BIN"
           # 2nd launch: run the Seoul demo in the 3D simulator, assert from inside the app
-          AEROLUME_SNAPSHOT=$PWD/mac-seoul-demo.png AEROLUME_SNAPSHOT_OUT=$PWD/mac-smoke.json AEROLUME_SNAPSHOT_DELAY=30000 \
-          AEROLUME_SNAPSHOT_JS="(async()=>{const a=window.__aerolume;await a.loadSeoulDemo();a.useStudio.setState({screen:'simulate',playing:true});a.clock.t=60;await new Promise(r=>setTimeout(r,4000));const s=a.useStudio.getState();return {platform:window.api.platform,drones:s.plan&&s.plan.droneCount,duration:s.plan&&s.plan.duration,violations:s.metrics&&s.metrics.violations.length,minSeparation:s.metrics&&s.metrics.minSeparation,info:await window.api.appInfo()}})()" "$BIN"
+          AEROLUME_SNAPSHOT=$PWD/mac-seoul-demo.png AEROLUME_SNAPSHOT_OUT=$PWD/mac-smoke.json AEROLUME_SNAPSHOT_DELAY=35000 \
+          AEROLUME_SNAPSHOT_JS="(async()=>{const a=window.__aerolume;await a.loadSeoulDemo();a.useStudio.setState({screen:'simulate',playing:true});a.clock.t=60;await new Promise(r=>setTimeout(r,4000));const s=a.useStudio.getState();return {arch:navigator.userAgent,platform:window.api.platform,drones:s.plan&&s.plan.droneCount,duration:s.plan&&s.plan.duration,violations:s.metrics&&s.metrics.violations.length,minSeparation:s.metrics&&s.metrics.minSeparation,sites:s.siteIds,info:await window.api.appInfo()}})()" "$BIN"
           cat mac-smoke.json
           node -e "const r=require('./mac-smoke.json'); if(r.platform!=='darwin'||!(r.drones>0)||r.violations!==0) {console.error('smoke test failed', r); process.exit(1)} console.log('mac smoke OK')"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: aerolume-${{ runner.os }}
+          name: aerolume-${{ matrix.os }}
           path: |
             app/dist/*.exe
             app/dist/*.dmg
             app/mac-*.png
             app/mac-smoke.json
           if-no-files-found: ignore
+
+  web-demo:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run web:build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/web-dist
+      - id: deploy
+        uses: actions/deploy-pages@v4
