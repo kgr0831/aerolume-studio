@@ -25,7 +25,15 @@ export interface NativeInfo {
   version?: string
   reason?: string
   cached?: string[]
+  unsupported?: string[]
 }
+
+/**
+ * Models that must not run natively on a platform. macOS: MangaLineExtraction aborts the process inside ONNX Runtime
+ * (CoreML session, CPU Where kernel -> allocator trap; reproduced on Apple-silicon CI and an M1 Pro), so it runs
+ * on WebGPU/Metal in the renderer instead. animeseg runs fine on CoreML.
+ */
+const UNSUPPORTED: Partial<Record<NodeJS.Platform, string[]>> = { darwin: ['mangaline'] }
 
 export interface NativeCv {
   info(): Promise<NativeInfo>
@@ -49,9 +57,10 @@ export function createNativeCv(o: {
   let dmlDevice: number | null = null
   let backend = platform === 'win32' ? 'dml' : platform === 'darwin' ? 'coreml' : 'webgpu'
 
+  const unsupported = UNSUPPORTED[platform] ?? []
   const spec = (key: string): ModelSpec => {
     const s = (MODELS as Record<string, ModelSpec>)[key]
-    if (!s?.file || !s.sha256 || !s.native)
+    if (!s?.file || !s.sha256 || !s.native || unsupported.includes(key))
       throw new Error(`model ${key} is not available natively`)
     return s
   }
@@ -67,12 +76,13 @@ export function createNativeCv(o: {
       const ort = await lib()
       const cached: string[] = []
       for (const s of Object.values(MODELS))
-        if (s.native && (await exists(pathOf(s)))) cached.push(s.key)
+        if (s.native && !unsupported.includes(s.key) && (await exists(pathOf(s)))) cached.push(s.key)
       return {
         available: true,
         backend: dmlDevice === null ? backend : `dml#${dmlDevice}`,
         version: ort.env.versions?.node,
-        cached
+        cached,
+        unsupported
       }
     } catch (e) {
       return { available: false, reason: String(e) }

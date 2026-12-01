@@ -367,6 +367,8 @@ export interface NativeInfo {
   reason?: string
   /** model keys already downloaded and verified in userData */
   cached?: string[]
+  /** registry models this platform must not run natively (they run in the web runtime instead) */
+  unsupported?: string[]
 }
 export interface NativeBridge {
   info(): Promise<NativeInfo>
@@ -469,6 +471,7 @@ export async function runNet(
     ni.available &&
     !nativeFailed.has(s.key) &&
     s.native &&
+    !ni.unsupported?.includes(s.key) &&
     (!cachedOnly || ni.cached?.includes(s.key))
   ) {
     try {
@@ -686,7 +689,7 @@ export async function preload(
     if (s.file) {
       activeReport = report
       const ni = await nativeInfo()
-      if (bridge && ni.available && s.native) await bridge.ensure(s.key)
+      if (bridge && ni.available && s.native && !ni.unsupported?.includes(s.key)) await bridge.ensure(s.key)
       else await modelBytes(s, report)
     } else await withModel(s, report, async () => undefined)
     done.push(s.id)

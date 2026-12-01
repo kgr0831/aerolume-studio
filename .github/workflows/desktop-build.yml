@@ -50,7 +50,8 @@ jobs:
           AEROLUME_SNAPSHOT_JS="localStorage.setItem('onboarded','1')" "$BIN"
           # 2nd launch: run the Seoul demo in the 3D simulator, assert from inside the app.
           # The Intel runner is a VM with no usable GPU: render the 3D view with SwiftShader (CPU) there.
-          if [ "$(uname -m)" != "arm64" ]; then export AEROLUME_SOFTWARE_GL=1 ELECTRON_ENABLE_LOGGING=1; fi
+          export ELECTRON_ENABLE_LOGGING=1
+          if [ "$(uname -m)" != "arm64" ]; then export AEROLUME_SOFTWARE_GL=1; fi
           AEROLUME_SNAPSHOT=$PWD/mac-seoul-demo.png AEROLUME_SNAPSHOT_OUT=$PWD/mac-smoke.json AEROLUME_SNAPSHOT_DELAY=35000 \
           AEROLUME_SNAPSHOT_JS="(async()=>{const a=window.__aerolume;await a.loadSeoulDemo();a.useStudio.setState({screen:'simulate',playing:true});a.clock.t=60;await new Promise(r=>setTimeout(r,4000));const s=a.useStudio.getState();return {arch:navigator.userAgent,platform:window.api.platform,drones:s.plan&&s.plan.droneCount,duration:s.plan&&s.plan.duration,violations:s.metrics&&s.metrics.violations.length,minSeparation:s.metrics&&s.metrics.minSeparation,sites:s.siteIds,info:await window.api.appInfo()}})()" "$BIN" 2> mac-chromium.log
           cat mac-smoke.json
@@ -58,9 +59,18 @@ jobs:
           # (utility process, CoreML/CPU) really runs on macOS; the app must survive and finish the analysis
           AEROLUME_SNAPSHOT=$PWD/mac-cv.png AEROLUME_SNAPSHOT_OUT=$PWD/mac-cv.json AEROLUME_SNAPSHOT_DELAY=240000           AEROLUME_SNAPSHOT_JS="(async()=>{const a=window.__aerolume;a.useStudio.getState().newProject();await new Promise(r=>setTimeout(r,1500));[...document.querySelectorAll('button')].find(b=>(b.textContent||'').trim().startsWith('라인아트'))?.click();const c=document.createElement('canvas');c.width=1600;c.height=2400;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,1600,2400);g.lineWidth=14;g.strokeStyle='#222';g.fillStyle='#f6c';g.beginPath();g.arc(800,700,420,0,7);g.fill();g.stroke();g.fillStyle='#39f';g.fillRect(450,1150,700,1000);g.strokeRect(450,1150,700,1000);const blob=await new Promise(r=>c.toBlob(r,'image/webp',0.9));window.dispatchEvent(new CustomEvent('aerolume:file',{detail:new File([blob],'synthetic.webp',{type:'image/webp'})}));const t0=Date.now();let rows={};for(let i=0;i<440&&!rows['장치'];i++){await new Promise(r=>setTimeout(r,500));rows={};document.querySelectorAll('div,li').forEach(el=>{const k=el.children;if(k.length===2&&['파이프라인','장치','소요','후보점'].includes((k[0].textContent||'').trim()))rows[k[0].textContent.trim()]=k[1].textContent.trim()})}return {rows,ms:Date.now()-t0,type:blob.type,info:await window.api.cvNative.info().catch(e=>String(e))}})()" "$BIN" 2>> mac-chromium.log
           cat mac-cv.json
+          grep -E "\[cv\]|cv-native" mac-chromium.log | cut -c1-300 | tail -20 || true
+          cp ~/Library/Logs/DiagnosticReports/*Aerolume* . 2>/dev/null || true
+          ls *.ips 2>/dev/null || echo "no crash reports"
           node -e "const r=require('./mac-cv.json'); if(!r||!r.rows||!r.rows['장치']) {console.error('CV analysis did not finish', r); process.exit(1)} console.log('mac CV OK on', r.rows['장치'])"
           grep -iE "gpu|angle|swiftshader|vulkan|webgl|metal" mac-chromium.log | sort | uniq -c | sort -rn | head -40 || true
           node -e "const r=require('./mac-smoke.json'); if(r.platform!=='darwin'||!(r.drones>0)||r.violations!==0) {console.error('smoke test failed', r); process.exit(1)} console.log('mac smoke OK')"
+      - name: Probe ONNX Runtime outside Electron (diagnostics)
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        continue-on-error: true
+        run: |
+          curl -sL -o "$RUNNER_TEMP/line-fp16.onnx" https://huggingface.co/hironow/MangaLineExtraction-ONNX/resolve/main/line-fp16.onnx
+          for ep in coreml cpu; do node tests/cv/ort-probe.cjs node_modules/onnxruntime-node "$RUNNER_TEMP/line-fp16.onnx" $ep || echo "probe $ep: process exited with $?"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -71,6 +81,7 @@ jobs:
             app/mac-*.png
             app/mac-smoke.json
             app/mac-cv.json
+            app/*.ips
             app/mac-chromium.log
           if-no-files-found: ignore
 
