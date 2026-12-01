@@ -16,6 +16,7 @@ import { ExportScreen } from './screens/Export'
 import { Settings } from './screens/Settings'
 import { Onboarding } from './screens/Onboarding'
 import { HistoryModal, useHistoryModal } from './screens/History'
+import { ScreenBoundary } from './shell/ErrorBoundary'
 
 export default function App(): React.JSX.Element {
   const screen = useStudio((s) => s.screen)
@@ -75,7 +76,9 @@ export default function App(): React.JSX.Element {
     <MotionConfig reducedMotion={reduce ? 'always' : 'user'}>
       {onboarded ? (
         <Shell commands={commands} gpu={gpu}>
-          {body}
+          <ScreenBoundary resetKey={screen} onHome={() => useStudio.getState().go('home')}>
+            {body}
+          </ScreenBoundary>
           <HistoryModal />
         </Shell>
       ) : (

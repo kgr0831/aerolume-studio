@@ -9,6 +9,8 @@ import './cvNative' // native GPU inference for the CV core (ONNX Runtime: Direc
 const isMac = process.platform === 'darwin'
 // laptops default to the iGPU; CV inference (WebGPU) + bloom rendering are ~4× faster on the discrete GPU
 app.commandLine.appendSwitch('force_high_performance_gpu')
+// machines without a usable GPU (VMs, remote desktops) fall back to software WebGL instead of a blank 3D view
+app.commandLine.appendSwitch('enable-unsafe-swiftshader')
 // Team workspace: projects live in a folder the user picks (e.g. a OneDrive / Dropbox / NAS share) so a team
 // shares one project list; default is a private folder in userData. Settings persist in userData/settings.json.
 const settingsFile = (): string => join(app.getPath('userData'), 'settings.json')
