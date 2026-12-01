@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { Canvas } from '@react-three/fiber'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
-import { Plus, Sparkles, MapPin, Clock, Users, Zap, Building2, Trash2, FileUp } from 'lucide-react'
+import { Plus, Clock, Building2, Trash2, FileUp } from 'lucide-react'
+import type { Venue } from '@shared/types'
+import { listVenues } from '@renderer/core/geo'
 import { buildFormation, TEMPLATES, templateTarget, type TemplateId } from '@renderer/core/show'
 import { useStudio, type ProjectSummary } from '@renderer/state/store'
 import { loadSeoulDemo, targetThumb } from '@renderer/state/demo'
 import { FormationPreview } from '@renderer/scene/FormationPreview'
-import { Badge, Button, cx, ease, spring } from '@renderer/ui/kit'
+import { Button, cx, ease, spring } from '@renderer/ui/kit'
 import { toast } from '@renderer/shell/Shell'
 
 function HeroShow(): React.JSX.Element {
@@ -19,10 +21,11 @@ function HeroShow(): React.JSX.Element {
     return () => clearInterval(t)
   }, [forms.length])
   return (
-    <Canvas dpr={[1, 2]} camera={{ position: [0, 0, 105], fov: 40 }} gl={{ alpha: true }}>
+    <Canvas dpr={[1, 2]} camera={{ position: [0, 0, 105], fov: 40 }}>
+      <color attach="background" args={['#0a0a0a']} />
       <FormationPreview formation={forms[k]} intensity={2.6} />
       <EffectComposer multisampling={0}>
-        <Bloom intensity={1.6} luminanceThreshold={0.5} mipmapBlur radius={0.8} />
+        <Bloom intensity={0.8} luminanceThreshold={0.6} mipmapBlur radius={0.55} />
       </EffectComposer>
     </Canvas>
   )
@@ -32,6 +35,8 @@ export function Home(): React.JSX.Element {
   const { newProject, load, addKeyframe, go } = useStudio()
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [ws, setWs] = useState<{ dir: string; shared: boolean }>()
+  const [venues, setVenues] = useState<Venue[]>([])
+  useEffect(() => void listVenues().then(setVenues), [])
   useEffect(() => void window.api.workspace.get().then(setWs), [])
   const refresh = (): void => void window.api.projects.list().then((p) => setProjects((p as ProjectSummary[]).sort((a, b) => b.updatedAt - a.updatedAt)))
   useEffect(refresh, [])
@@ -39,46 +44,37 @@ export function Home(): React.JSX.Element {
   const demo = async (): Promise<void> => {
     await loadSeoulDemo()
     useStudio.setState({ screen: 'simulate', playing: true, speed: 1 })
-    toast('info', '서울 드론쇼 데모', '노들섬 위 300대 · 4장면 — 관람객 시점을 바꿔 보세요')
+    toast('info', '서울 드론쇼 데모', '노들섬 한강 바지선 2곳, 300대, 4장면')
   }
 
   return (
     <div className="absolute inset-0 overflow-y-auto">
       <div className="flex gap-6 px-10 py-7">
         <div className="flex-1 min-w-0">
-          {/* hero */}
-          <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: ease.glide }} className="relative h-[260px] rounded-2xl overflow-hidden border border-line-subtle ae-grain" style={{ background: 'var(--gradient-night-sky)' }}>
-            <div className="absolute inset-y-0 right-0 w-[56%] animate-breathe">
+          {/* hero: says what the tool does, shows its real output (a planned formation) */}
+          <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: ease.glide }} className="relative h-[260px] rounded-lg overflow-hidden border border-line-subtle bg-ink-950">
+            <div className="absolute inset-y-0 right-0 w-[52%]">
               <HeroShow />
             </div>
-            <div className="absolute bottom-0 inset-x-0 h-16" style={{ background: 'var(--gradient-han-river)', opacity: 0.35, maskImage: 'linear-gradient(transparent, black)' }} />
-            <div className="relative p-9 w-[520px]">
-              <Badge tone="ai">
-                <Sparkles size={11} /> CV 기반 드론쇼 스튜디오
-              </Badge>
-              <h1 className="mt-3 text-[32px] leading-10 font-bold tracking-[-0.02em]">
-                이미지 한 장이
-                <br />
-                한강 위의 빛이 되기까지
-              </h1>
-              <p className="mt-2 text-[14px] text-fg-muted">SAM 2.1 · Depth Anything V2로 형상을 읽고, 무충돌 경로를 계획해 서울 명소에서 미리 봅니다.</p>
-              <div className="mt-5 flex gap-2">
-                <Button size="lg" variant="ai" icon={Building2} onClick={demo}>
-                  서울 드론쇼 데모
+            <div className="relative p-8 w-[540px]">
+              <h1 className="text-[30px] leading-[36px] font-medium tracking-[-0.02em]">드론쇼 설계·안전 검증 스튜디오</h1>
+              <p className="mt-3 text-[14px] leading-[22px] text-fg-muted">
+                이미지·영상·텍스트를 드론 편대로 바꾸고, 충돌·속도·가속도·배터리를 검사한 뒤 서울 명소 7곳의 3D 야경 위에서 재생합니다. 결과는 Skybrush에서 읽는 드론별 CSV로 내보냅니다.
+              </p>
+              <div className="mt-6 flex gap-2">
+                <Button size="lg" variant="primary" icon={Building2} onClick={demo}>
+                  노들섬 데모 열기
                 </Button>
                 <Button size="lg" icon={Plus} onClick={() => newProject()}>
-                  새 프로젝트
+                  새 프로젝트 만들기
                 </Button>
               </div>
-            </div>
-            <div className="absolute right-4 bottom-4 ae-glass rounded-full px-3 h-7 flex items-center gap-1.5 text-[11px] text-fg-muted">
-              <MapPin size={12} className="text-accent" /> 노들섬 · 37.5176°N 126.9583°E
             </div>
           </motion.section>
 
           {/* recent */}
           <div className="mt-8 flex items-center justify-between">
-            <h2 className="text-[18px] font-semibold">최근 프로젝트</h2>
+            <h2 className="text-[18px] font-medium">최근 프로젝트</h2>
             <div className="flex items-center gap-2">
               <span className="text-[12px] text-fg-subtle">{ws?.shared ? '팀 공유 워크스페이스' : '개인 워크스페이스'}</span>
               <Button size="sm" variant="ghost" icon={FileUp} onClick={() => useStudio.getState().importProject().catch((e) => toast('error', '가져오기 실패', String(e.message ?? e)))}>
@@ -105,9 +101,9 @@ export function Home(): React.JSX.Element {
                 onClick={() => load(p.id)}
                 className="group text-left rounded-lg border border-line-subtle bg-raised hover:border-line-strong p-3 transition-colors"
               >
-                <div className="h-[150px] rounded-md bg-[#060a18] overflow-hidden grid place-items-center">{p.thumbnail ? <img src={p.thumbnail} alt="" className="h-full transition-transform duration-300 group-hover:scale-105" /> : <Sparkles className="text-fg-subtle" />}</div>
+                <div className="h-[150px] rounded-md bg-[#111111] overflow-hidden grid place-items-center">{p.thumbnail ? <img src={p.thumbnail} alt="" className="h-full transition-transform duration-300 group-hover:scale-[1.03]" /> : <span className="text-[11px] text-fg-subtle">미리보기 없음</span>}</div>
                 <div className="mt-3 flex items-center gap-2">
-                  <span className="flex-1 text-[14px] font-semibold truncate">{p.name}</span>
+                  <span className="flex-1 text-[14px] font-medium truncate">{p.name}</span>
                   <span
                     role="button"
                     aria-label="삭제"
@@ -129,13 +125,13 @@ export function Home(): React.JSX.Element {
             ))}
             {projects?.length === 0 && (
               <div className="col-span-3 rounded-lg border border-dashed border-line-strong p-8 text-center text-[13px] text-fg-muted">
-                첫 프로젝트를 만들어 보세요 — 또는 위의 서울 데모로 30초 만에 체험
+                저장된 프로젝트가 없습니다
               </div>
             )}
           </div>
 
           {/* templates */}
-          <h2 className="mt-8 text-[18px] font-semibold">템플릿으로 시작</h2>
+          <h2 className="mt-8 text-[18px] font-medium">템플릿으로 시작</h2>
           <div className="mt-3 grid grid-cols-6 gap-3">
             {TEMPLATES.map((t, i) => {
               const target = templateTarget(t.id)
@@ -163,47 +159,24 @@ export function Home(): React.JSX.Element {
 
         {/* side column */}
         <aside className="w-[296px] shrink-0 space-y-4">
-          <div className="rounded-xl border border-line-subtle bg-raised p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-semibold">Aerolume Pro</span>
-              <Badge tone="ai">팀 플랜</Badge>
-            </div>
-            <div className="mt-3 space-y-2.5 text-[12px]">
-              {[
-                ['로컬 GPU 추론', 'WebGPU', 1],
-                ['드론 수 상한', '1,500대', 0.6],
-                ['서울 명소', '7곳', 1]
-              ].map(([k, v, f]) => (
-                <div key={String(k)}>
-                  <div className="flex justify-between text-fg-muted">
-                    <span>{k}</span>
-                    <span className="ae-num">{v}</span>
-                  </div>
-                  <div className="mt-1 h-1 rounded-full bg-ink-600 overflow-hidden">
-                    <motion.div className="h-full bg-[image:var(--gradient-aurora)]" initial={{ width: 0 }} animate={{ width: `${Number(f) * 100}%` }} transition={{ duration: 0.6, ease: ease.lume }} />
-                  </div>
-                </div>
+          <div className="rounded-lg border border-line-subtle bg-raised p-4">
+            <div className="text-[13px] font-medium">장소</div>
+            <ul className="mt-2 divide-y divide-line-subtle">
+              {venues.map((v) => (
+                <li key={v.id}>
+                  <button onClick={() => (useStudio.getState().set({ venueId: v.id }), go('simulate'))} className="w-full flex items-center justify-between py-2 text-left text-[13px] hover:text-accent transition-colors">
+                    <span>{v.nameKo}</span>
+                    <span className="ae-num text-[11px] text-fg-subtle">이륙 지점 {v.showSites?.length ?? 1}</span>
+                  </button>
+                </li>
               ))}
-            </div>
-          </div>
-          <div className="rounded-xl border border-line-subtle bg-raised p-4">
-            <div className="text-[13px] font-semibold flex items-center gap-1.5">
-              <Zap size={14} className="text-accent" /> 새로운 기능
-            </div>
-            <ul className="mt-3 space-y-3 text-[12px] text-fg-muted">
-              <li><b className="text-fg">SAM 2.1 클릭 분할</b> — 원하는 부분만 클릭해 편대로</li>
-              <li><b className="text-fg">입체 편대</b> — 단안 깊이로 2D 사진을 3D 볼륨으로</li>
-              <li><b className="text-fg">CAPT 무충돌 배정</b> — 간격 √2·d 이상이면 충돌 원천 차단</li>
-              <li><b className="text-fg">3DGS 장소</b> — 사진으로 복원한 스플랫을 장면에 배치</li>
             </ul>
           </div>
-          <div className="rounded-xl border border-line-subtle bg-raised p-4">
-            <div className="text-[13px] font-semibold flex items-center gap-1.5">
-              <Users size={14} /> 팀
-            </div>
-            <p className="mt-2 text-[12px] text-fg-muted">{ws?.shared ? '팀 공유 폴더에서 프로젝트 목록·버전 기록을 함께 씁니다.' : '지금은 개인 워크스페이스입니다. 공유 폴더(OneDrive·NAS 등)를 지정하면 팀이 함께 씁니다.'}</p>
+          <div className="rounded-lg border border-line-subtle bg-raised p-4">
+            <div className="text-[13px] font-medium">작업 공간</div>
+            <p className="mt-2 text-[12px] leading-[18px] text-fg-muted">{ws?.shared ? '팀 공유 폴더 또는 팀 서버에 저장합니다. 저장할 때마다 이전 버전이 남습니다.' : '이 PC에만 저장합니다. 팀과 쓰려면 공유 폴더나 팀 서버를 연결하세요.'}</p>
             <Button className="mt-3" size="sm" onClick={() => go('settings')}>
-              팀 워크스페이스 설정
+              작업 공간 설정
             </Button>
           </div>
         </aside>

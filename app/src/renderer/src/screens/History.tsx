@@ -25,7 +25,7 @@ export function HistoryModal(): React.JSX.Element {
           <motion.div role="dialog" aria-modal aria-label="버전 기록" onClick={(e) => e.stopPropagation()} initial={{ scale: 0.96, y: 8, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }} exit={{ scale: 0.98, opacity: 0 }} transition={spring.gentle} className="ae-glass bg-glass-strong rounded-2xl w-[560px] max-h-[70vh] flex flex-col p-6">
             <div className="flex items-center gap-2">
               <HistoryIcon size={18} className="text-accent" />
-              <span className="text-[18px] font-semibold flex-1">버전 기록 · {name}</span>
+              <span className="text-[18px] font-medium flex-1">버전 기록 · {name}</span>
               <button aria-label="닫기" onClick={close} className="text-fg-subtle hover:text-fg">
                 <X size={18} />
               </button>
@@ -43,7 +43,7 @@ export function HistoryModal(): React.JSX.Element {
                   </Button>
                 </li>
               ))}
-              {list?.length === 0 && <li className="py-8 text-center text-[13px] text-fg-subtle">아직 이전 버전이 없습니다 — 저장하면 기록이 쌓입니다</li>}
+              {list?.length === 0 && <li className="py-8 text-center text-[13px] text-fg-subtle">이전 버전이 없습니다. 저장할 때마다 하나씩 쌓입니다</li>}
             </ul>
           </motion.div>
         </motion.div>

@@ -44,7 +44,7 @@ function ShowBox(): React.JSX.Element {
   return (
     <mesh position={[0, box.baseAltitude + box.height / 2, 0]}>
       <boxGeometry args={[box.width, box.height, box.depth]} />
-      <meshBasicMaterial color="#5b8cff" wireframe transparent opacity={0.08} />
+      <meshBasicMaterial color="#8f8f8f" wireframe transparent opacity={0.08} />
     </mesh>
   )
 }
@@ -57,8 +57,8 @@ export function ShowCanvas({ plan, children, trails, showBox = true, camera, blo
       camera={{ position: camera?.position ?? [0, 70, 260], fov: 45, near: 0.5, far: 20000 }}
       onCreated={({ gl, scene }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping
-        scene.background = new THREE.Color('#03050c')
-        scene.fog = new THREE.FogExp2('#050816', 0.00035)
+        scene.background = new THREE.Color('#0a0a0a')
+        scene.fog = new THREE.FogExp2('#0a0a0a', 0.00035)
       }}
     >
       <CameraControls makeDefault minDistance={20} maxDistance={4000} maxPolarAngle={Math.PI * 0.495} />
@@ -66,7 +66,7 @@ export function ShowCanvas({ plan, children, trails, showBox = true, camera, blo
       <Stars radius={3000} depth={600} count={4000} factor={60} saturation={0.2} fade speed={0.4} />
       <ambientLight intensity={0.15} />
       <Suspense fallback={null}>{children}</Suspense>
-      {!children && <gridHelper args={[1200, 60, '#1d2a55', '#0d1430']} />}
+      {!children && <gridHelper args={[1200, 60, '#262626', '#161616']} />}
       {showBox && <ShowBox />}
       {plan && (
         <>

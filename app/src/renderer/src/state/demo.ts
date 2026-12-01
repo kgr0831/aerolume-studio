@@ -8,7 +8,7 @@ export function targetThumb(t: ShapeTarget, size = 160): string {
   const c = document.createElement('canvas')
   c.width = c.height = size
   const g = c.getContext('2d')!
-  g.fillStyle = '#060a18'
+  g.fillStyle = '#111111'
   g.fillRect(0, 0, size, size)
   const step = Math.max(1, Math.floor(t.points.length / 3000))
   for (let i = 0; i < t.points.length; i += step) {

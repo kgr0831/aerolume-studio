@@ -68,16 +68,16 @@ export function FormationScreen(): React.JSX.Element {
         )}
       </aside>
 
-      <section className="relative flex-1 min-w-0 ae-grain">
+      <section className="relative flex-1 min-w-0">
         <Canvas dpr={[1, 2]} camera={{ position: [0, s.box.baseAltitude + s.box.height / 2, Math.max(s.box.width, s.box.height) * 1.5], fov: 45, far: 20000 }} onCreated={({ scene }) => (scene.background = null)}>
-          <color attach="background" args={['#04060d']} />
+          <color attach="background" args={['#0a0a0a']} />
           <CameraControls makeDefault />
           <FrameShow />
           <Stars radius={2000} depth={400} count={2500} factor={40} fade speed={0.3} />
-          <gridHelper args={[600, 40, '#1d2a55', '#0d1430']} />
+          <gridHelper args={[600, 40, '#262626', '#161616']} />
           <mesh position={[0, s.box.baseAltitude + s.box.height / 2, 0]}>
             <boxGeometry args={[s.box.width, s.box.height, s.box.depth]} />
-            <meshBasicMaterial color="#5b8cff" wireframe transparent opacity={0.08} />
+            <meshBasicMaterial color="#8f8f8f" wireframe transparent opacity={0.08} />
           </mesh>
           {formation && <FormationPreview formation={formation} />}
           <EffectComposer multisampling={0}>
@@ -114,7 +114,7 @@ export function FormationScreen(): React.JSX.Element {
           )}
           <Slider label="드론 수" value={s.droneCount} min={20} max={1500} step={10} unit="대" onChange={(droneCount) => s.set({ droneCount })} />
           <div className={cx('rounded-md px-3 py-2 text-[12px] border', over ? 'border-warn/40 bg-warn-soft text-warn' : 'border-line-subtle bg-raised text-fg-muted')}>
-            이 형상의 안전 수용량 <span className="ae-num font-semibold">{capacity}</span>대
+            이 형상의 안전 수용량 <span className="ae-num font-medium">{capacity}</span>대
             <div className="text-[11px] opacity-80">간격 √2 × {s.limits.minSeparation} m = {safeSpacing.toFixed(2)} m 이상이면 CAPT 배정으로 충돌이 원천 차단됩니다</div>
           </div>
         </Section>
@@ -134,7 +134,7 @@ export function FormationScreen(): React.JSX.Element {
                   key={c.name}
                   aria-label={c.name}
                   onClick={() => k && s.updateKeyframe(s.selected, { color: c.rgb })}
-                  className={cx('h-9 rounded-md border flex items-center justify-center text-[11px]', active ? 'border-accent shadow-glow' : 'border-line-subtle hover:border-line-strong')}
+                  className={cx('h-9 rounded-md border flex items-center justify-center text-[11px]', active ? 'border-accent' : 'border-line-subtle hover:border-line-strong')}
                   style={c.rgb ? { background: `rgb(${c.rgb.map((v) => v * 255).join(',')})`, boxShadow: active ? undefined : `inset 0 0 12px rgba(0,0,0,.4)` } : undefined}
                 >
                   {!c.rgb && <Palette size={14} />}
@@ -157,7 +157,7 @@ function Stat({ k, v, tone }: { k: string; v: string; tone?: 'safe' | 'warn' | '
   return (
     <div>
       <div className="text-[11px] text-fg-subtle">{k}</div>
-      <div className={cx('ae-num text-[15px] font-semibold', tone === 'safe' && 'text-safe', tone === 'warn' && 'text-warn', tone === 'danger' && 'text-danger')}>{v}</div>
+      <div className={cx('ae-num text-[15px] font-medium', tone === 'safe' && 'text-safe', tone === 'warn' && 'text-warn', tone === 'danger' && 'text-danger')}>{v}</div>
     </div>
   )
 }

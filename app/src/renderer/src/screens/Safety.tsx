@@ -56,7 +56,7 @@ export function Safety(): React.JSX.Element {
       <div className="absolute inset-0 grid place-items-center">
         <div className="text-center">
           <ShieldCheck size={40} className="mx-auto text-fg-subtle mb-3" strokeWidth={1.4} />
-          <div className="text-[15px] font-semibold">아직 검증할 쇼가 없습니다</div>
+          <div className="text-[15px] font-medium">아직 검증할 쇼가 없습니다</div>
           <Button className="mt-4" variant="primary" loading={s.planning} disabled={!s.keyframes.length} onClick={() => s.rebuild()}>
             안전 검사 실행
           </Button>
@@ -75,7 +75,7 @@ export function Safety(): React.JSX.Element {
         layout
         animate={{ backgroundColor: v === 'pass' ? 'rgb(61 224 160 / 0.10)' : v === 'warn' ? 'rgb(255 181 71 / 0.10)' : 'rgb(255 93 115 / 0.10)' }}
         transition={{ duration: 0.4, ease: ease.standard }}
-        className={cx('rounded-2xl border px-6 h-[88px] flex items-center gap-5', v === 'pass' ? 'border-safe/30' : v === 'warn' ? 'border-warn/30' : 'border-danger/40 shadow-glow-danger')}
+        className={cx('rounded-2xl border px-6 h-[88px] flex items-center gap-5', v === 'pass' ? 'border-safe/30' : v === 'warn' ? 'border-warn/30' : 'border-danger/40')}
       >
         <AnimatePresence mode="wait">
           <motion.div key={v} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring.bouncy}>
@@ -83,7 +83,7 @@ export function Safety(): React.JSX.Element {
           </motion.div>
         </AnimatePresence>
         <div className="flex-1">
-          <div className="text-[20px] font-semibold">{v === 'pass' ? '안전 검증 통과' : v === 'warn' ? '경고가 있습니다' : '비행 불가 — 안전 위반'}</div>
+          <div className="text-[20px] font-medium">{v === 'pass' ? '안전 검증 통과' : v === 'warn' ? '경고가 있습니다' : '안전 위반, 비행 불가'}</div>
           <div className="text-[13px] text-fg-muted">
             드론 {plan.droneCount}대 · {plan.duration.toFixed(1)}초 · 모든 구간을 해석적으로 검사 (5차 동기 궤적의 최근접 거리, 속도·가속도 최댓값)
           </div>
@@ -115,7 +115,7 @@ export function Safety(): React.JSX.Element {
       <div className="grid grid-cols-3 gap-3">
         <Panel className="col-span-2 p-4 bg-raised">
           <div className="flex items-center justify-between mb-2">
-            <div className="text-[13px] font-semibold">시간별 최소 이격 거리</div>
+            <div className="text-[13px] font-medium">시간별 최소 이격 거리</div>
             <div className="flex gap-1.5">
               <Badge tone="danger">이격 {count('separation')}</Badge>
               <Badge tone="warn">속도 {count('speed')}</Badge>
@@ -127,20 +127,20 @@ export function Safety(): React.JSX.Element {
           <SeparationChart series={series} limit={limits.minSeparation} duration={plan.duration} violations={metrics.violations.map((x) => x.t)} onSeek={(t) => ((clock.t = t), s.go('simulate'))} />
         </Panel>
         <Panel className="p-4 bg-raised">
-          <div className="text-[13px] font-semibold mb-3">비행 전 체크리스트</div>
+          <div className="text-[13px] font-medium mb-3">비행 전 체크리스트</div>
           <Checklist ok={v === 'pass'} battery={metrics.batteryMarginPct >= 0} altitude={!count('altitude')} />
         </Panel>
       </div>
 
       <div className="grid grid-cols-3 gap-3">
         <Panel className="col-span-2 p-4 bg-raised">
-          <div className="text-[13px] font-semibold mb-2 flex items-center gap-1.5">
+          <div className="text-[13px] font-medium mb-2 flex items-center gap-1.5">
             <Plane size={14} /> 공역 지도 · {venue?.nameKo}
           </div>
           {venue && <AirspaceMap venue={venue} boxWidth={s.box.width} activeIds={activeSites(venue, s.siteIds).map((x) => x.id)} />}
         </Panel>
         <Panel className="p-4 bg-raised">
-          <div className="text-[13px] font-semibold mb-2">위반 목록</div>
+          <div className="text-[13px] font-medium mb-2">위반 목록</div>
           <ul className="space-y-1 max-h-[260px] overflow-y-auto text-[12px]">
             {metrics.violations.slice(0, 200).map((x, i) => (
               <li key={i}>
@@ -170,20 +170,20 @@ function SeparationChart({ series, limit, duration, violations, onSeek }: { seri
     <svg viewBox={`0 0 ${W} ${H + 18}`} className="w-full h-[220px]" role="img" aria-label="시간별 최소 이격 거리">
       <defs>
         <linearGradient id="sepfill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3fe3ff" stopOpacity="0.25" />
-          <stop offset="1" stopColor="#3fe3ff" stopOpacity="0" />
+          <stop offset="0" stopColor="#dafa9c" stopOpacity="0.25" />
+          <stop offset="1" stopColor="#dafa9c" stopOpacity="0" />
         </linearGradient>
       </defs>
       <rect x="0" y={y(limit)} width={W} height={H - y(limit)} fill="rgb(255 93 115 / 0.08)" />
       <line x1="0" x2={W} y1={y(limit)} y2={y(limit)} stroke="#ff5d73" strokeDasharray="4 4" strokeWidth="1" />
       <text x={W - 4} y={y(limit) - 4} textAnchor="end" fontSize="10" fill="#ff9aa8">한계 {limit} m</text>
       <motion.path d={`${path}L${W},${H}L0,${H}Z`} fill="url(#sepfill)" initial={{ opacity: 0 }} animate={{ opacity: 1 }} />
-      <motion.path d={path} fill="none" stroke="#3fe3ff" strokeWidth="1.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.9, ease: ease.lume }} />
+      <motion.path d={path} fill="none" stroke="#dafa9c" strokeWidth="1.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.9, ease: ease.lume }} />
       {violations.slice(0, 300).map((t, i) => (
         <circle key={i} cx={x(t)} cy={H - 4} r="3" fill="#ff5d73" className="cursor-pointer" onClick={() => onSeek(t)} />
       ))}
       {Array.from({ length: 6 }, (_, i) => (
-        <text key={i} x={(i / 5) * W} y={H + 14} fontSize="10" fill="#7f8cad" textAnchor={i === 0 ? 'start' : i === 5 ? 'end' : 'middle'} fontFamily="var(--font-mono)">
+        <text key={i} x={(i / 5) * W} y={H + 14} fontSize="10" fill="#8f8f8f" textAnchor={i === 0 ? 'start' : i === 5 ? 'end' : 'middle'} fontFamily="var(--font-mono)">
           {((i / 5) * duration).toFixed(0)}s
         </text>
       ))}
@@ -219,7 +219,7 @@ function AirspaceMap({ venue, boxWidth, activeIds }: { venue: Venue; boxWidth: n
   const s = Math.min(W, H) / (2 * R)
   const p = (x: number, z: number): [number, number] => [W / 2 + (x - venue.showOrigin[0]) * s, H / 2 + (z - venue.showOrigin[2]) * s]
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[260px] rounded-lg bg-[#060b18]" role="img" aria-label="공역 지도">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[260px] rounded-lg bg-[#0f0f0f]" role="img" aria-label="공역 지도">
       <defs>
         <clipPath id="mapclip">
           <rect width={W} height={H} rx="8" />
@@ -241,8 +241,8 @@ function AirspaceMap({ venue, boxWidth, activeIds }: { venue: Venue; boxWidth: n
           const on = activeIds.includes(st.id)
           return (
             <g key={st.id} opacity={on ? 1 : 0.45}>
-              <circle cx={x} cy={y} r={Math.max(4, (boxWidth / 2) * s)} fill={on ? 'rgb(63 227 255 / 0.25)' : 'none'} stroke={on ? '#3fe3ff' : '#5b6b91'} strokeDasharray={on ? undefined : '3 3'} />
-              <text x={x + 8} y={y - 8} fontSize="10" fill={on ? '#8af0ff' : '#7f8cad'}>{st.nameKo.split(' · ')[0]}</text>
+              <circle cx={x} cy={y} r={Math.max(4, (boxWidth / 2) * s)} fill={on ? 'rgb(218 250 156 / 0.18)' : 'none'} stroke={on ? '#dafa9c' : '#6b6b6b'} strokeDasharray={on ? undefined : '3 3'} />
+              <text x={x + 8} y={y - 8} fontSize="10" fill={on ? '#e9fcc8' : '#8f8f8f'}>{st.nameKo.split(' · ')[0]}</text>
             </g>
           )
         })}
@@ -250,12 +250,12 @@ function AirspaceMap({ venue, boxWidth, activeIds }: { venue: Venue; boxWidth: n
           const [x, y] = p(vp.position[0], vp.position[2])
           return (
             <g key={vp.id}>
-              <circle cx={x} cy={y} r="3.5" fill="#a48cff" />
-              <text x={x + 6} y={y + 3} fontSize="10" fill="#c9bbff">{vp.nameKo.split(' (')[0]}</text>
+              <circle cx={x} cy={y} r="3.5" fill="#b5b5b5" />
+              <text x={x + 6} y={y + 3} fontSize="10" fill="#b5b5b5">{vp.nameKo.split(' (')[0]}</text>
             </g>
           )
         })}
-        <text x="10" y={H - 10} fontSize="10" fill="#7f8cad">반경 2.5 km · 공역 경계는 근사/참고용 — drone.onestop.go.kr 확인 필수</text>
+        <text x="10" y={H - 10} fontSize="10" fill="#8f8f8f">반경 2.5 km · 공역 경계는 근사치. drone.onestop.go.kr에서 확인</text>
       </g>
     </svg>
   )
@@ -297,7 +297,7 @@ function AutoFix({ open, onClose }: { open: boolean; onClose: () => void }): Rea
         <motion.div className="fixed inset-0 z-[60] grid place-items-center bg-scrim backdrop-blur-[6px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
           <motion.div role="dialog" aria-modal aria-label="경로를 다시 계획할까요?" onClick={(e) => e.stopPropagation()} initial={{ scale: 0.96, y: 8, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }} exit={{ scale: 0.98, opacity: 0 }} transition={spring.gentle} className="ae-glass bg-glass-strong rounded-2xl w-[520px] p-7">
             <div className="flex items-start justify-between">
-              <div className="text-[18px] font-semibold">경로를 다시 계획할까요?</div>
+              <div className="text-[18px] font-medium">경로를 다시 계획할까요?</div>
               <button aria-label="닫기" onClick={onClose} className="text-fg-subtle hover:text-fg">
                 <X size={18} />
               </button>
@@ -305,7 +305,7 @@ function AutoFix({ open, onClose }: { open: boolean; onClose: () => void }): Rea
             <ul className="mt-4 space-y-2">
               {(changes.length ? changes : ['전체 경로를 최신 한계값으로 다시 계획']).map((c) => (
                 <li key={c} className="rounded-lg bg-raised border border-line-subtle px-3 py-2.5 text-[13px] flex items-center gap-2">
-                  <Wand2 size={14} className="text-aurora" /> {c}
+                  <Wand2 size={14} className="text-fg-subtle" /> {c}
                 </li>
               ))}
             </ul>

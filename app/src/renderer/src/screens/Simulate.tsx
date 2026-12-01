@@ -4,7 +4,7 @@ import { CameraControls } from '@react-three/drei'
 import { Bloom, EffectComposer, Noise, Vignette } from '@react-three/postprocessing'
 import { AnimatePresence, motion } from 'motion/react'
 import * as THREE from 'three'
-import { MapPin, Camera, Wind, Plane, Sparkles, Box as BoxIcon, Eye, Upload, ChevronDown, ImagePlus, Download, Ship, Trees, Rocket } from 'lucide-react'
+import { MapPin, Camera, Wind, Plane, SlidersHorizontal, Box as BoxIcon, Eye, Upload, ChevronDown, ImagePlus, Download, Ship, Trees, Rocket } from 'lucide-react'
 import { activeSites, centroid, minSiteGap, siteYaw, venueSites } from '@renderer/scene/sites'
 import { estimateDepth } from '@renderer/core/cv'
 import { depthToPointCloud, lookYaw, toPly, type PointCloud } from '@renderer/core/geo/photoRecon'
@@ -106,9 +106,9 @@ export function Simulate(): React.JSX.Element {
   const sceneName = useSceneName()
 
   return (
-    <div className="absolute inset-0 ae-grain">
+    <div className="absolute inset-0">
       <Canvas dpr={[1, 1.75]} gl={{ antialias: true, powerPreference: 'high-performance' }} camera={{ position: [0, 300, 900], fov: 42, near: 1, far: 30000 }} onCreated={({ gl }) => (gl.toneMapping = THREE.ACESFilmicToneMapping)}>
-        <color attach="background" args={['#03050c']} />
+        <color attach="background" args={['#0a0a0a']} />
         <CameraControls ref={cam} makeDefault minDistance={10} maxDistance={8000} maxPolarAngle={Math.PI * 0.49} smoothTime={0.6} />
         <ambientLight intensity={0.12} />
         {venue && <VenueScene venueId={venue.id} anchor="venue" />}
@@ -122,7 +122,7 @@ export function Simulate(): React.JSX.Element {
               {showBox && (
                 <mesh position={[0, box.baseAltitude + box.height / 2, 0]}>
                   <boxGeometry args={[box.width, box.height, box.depth]} />
-                  <meshBasicMaterial color="#5b8cff" wireframe transparent opacity={0.12} />
+                  <meshBasicMaterial color="#8f8f8f" wireframe transparent opacity={0.12} />
                 </mesh>
               )}
               <LaunchPad drones={plan?.droneCount ?? 300} kind={site.kind} />
@@ -143,7 +143,7 @@ export function Simulate(): React.JSX.Element {
             <MapPin size={18} className="text-accent" />
             <span className="flex-1">
               <span className="block text-[11px] text-fg-subtle">장소</span>
-              <span className="block text-[15px] font-semibold">{venue?.nameKo ?? '불러오는 중…'}</span>
+              <span className="block text-[15px] font-medium">{venue?.nameKo ?? '불러오는 중…'}</span>
             </span>
             <motion.span animate={{ rotate: picker ? 180 : 0 }}>
               <ChevronDown size={16} className="text-fg-subtle" />
@@ -185,7 +185,7 @@ export function Simulate(): React.JSX.Element {
                 )
               })}
             </div>
-            {gap < box.width + 100 && <div className="mt-2"><Badge tone="warn">지점 간격 {Math.round(gap)} m — 쇼 박스가 겹칠 수 있음</Badge></div>}
+            {gap < box.width + 100 && <div className="mt-2"><Badge tone="warn">지점 간격 {Math.round(gap)} m, 쇼 박스가 겹칠 수 있음</Badge></div>}
           </Panel>
         )}
         {venue && (
@@ -207,7 +207,7 @@ export function Simulate(): React.JSX.Element {
       <div className="absolute top-3 right-3 w-[300px] z-10 space-y-2">
         <Panel className="p-4 space-y-3">
           <div className="text-[12px] text-fg-muted flex items-center gap-1.5">
-            <Sparkles size={14} /> 연출 · 환경
+            <SlidersHorizontal size={14} /> 연출 · 환경
           </div>
           <Slider label="평균 풍속" value={wind} min={0} max={12} step={0.5} unit=" m/s" onChange={setWind} />
           <Slider label="블룸 강도" value={bloom} min={0.2} max={3} step={0.1} onChange={setBloom} format={(v) => v.toFixed(1)} />
@@ -220,7 +220,7 @@ export function Simulate(): React.JSX.Element {
                 사진
               </Button>
             </div>
-            {reconBusy && <div className="text-[11px] text-aurora animate-breathe">{reconBusy}</div>}
+            {reconBusy && <div className="text-[11px] text-fg-muted">{reconBusy}</div>}
             {recon && (
               <>
                 <div className="text-[11px] text-fg-subtle truncate">{recon.name} · 점 {recon.cloud.count.toLocaleString()}개 · 선택한 관람 시점 기준</div>
@@ -260,7 +260,7 @@ export function Simulate(): React.JSX.Element {
               <span className={cx('ae-num', effSep < limits.minSeparation * 0.75 ? 'text-danger' : effSep < limits.minSeparation ? 'text-warn' : 'text-safe')}>{effSep.toFixed(2)} m</span>
             </div>
           )}
-          {wind > 8 && <Badge tone="danger" dot pulse>풍속 8 m/s 초과 — 쇼 중단 권고</Badge>}
+          {wind > 8 && <Badge tone="danger" dot pulse>풍속 8 m/s 초과, 쇼 중단 권고</Badge>}
           {wind > 5 && wind <= 8 && <Badge tone="warn" dot>돌풍 주의</Badge>}
         </Panel>
         {venue && (
@@ -298,7 +298,7 @@ export function Simulate(): React.JSX.Element {
         ) : (
           <Panel className="h-14 flex items-center justify-center gap-3 text-[13px] text-fg-muted">
             <BoxIcon size={16} /> 쇼가 아직 없습니다
-            <Button size="sm" variant="ai" onClick={() => loadSeoulDemo().then(() => useStudio.setState({ playing: true }))}>
+            <Button size="sm" variant="primary" onClick={() => loadSeoulDemo().then(() => useStudio.setState({ playing: true }))}>
               서울 데모 쇼 불러오기
             </Button>
           </Panel>

@@ -59,17 +59,17 @@ export function Settings(): React.JSX.Element {
         ))}
       </nav>
       <motion.div key={sec} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.28, ease: ease.glide }} className="flex-1 overflow-y-auto px-10 py-8 max-w-[760px] space-y-4">
-        <h1 className="text-[24px] font-semibold">{SECTIONS.find((x) => x.id === sec)!.label}</h1>
+        <h1 className="text-[24px] font-medium">{SECTIONS.find((x) => x.id === sec)!.label}</h1>
         {sec === 'hw' && (
           <>
             <Card>
-              <Row k="WebGPU" v={caps ? caps.webgpu ? <Badge tone="safe" dot>사용 가능</Badge> : <Badge tone="warn">미지원 — WASM 사용</Badge> : '확인 중…'} />
+              <Row k="WebGPU" v={caps ? caps.webgpu ? <Badge tone="safe" dot>사용 가능</Badge> : <Badge tone="warn">미지원, WASM 사용</Badge> : '확인 중…'} />
               <Row k="GPU 어댑터" v={caps?.adapter ?? '—'} />
               <Row k="CPU 코어" v={`${navigator.hardwareConcurrency}`} />
               <Row k="플랫폼" v={info ? `${info.platform} · v${info.version}` : '—'} />
             </Card>
             <Card>
-              <div className="text-[13px] font-semibold mb-2">Chromium GPU 기능</div>
+              <div className="text-[13px] font-medium mb-2">Chromium GPU 기능</div>
               <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[12px]">
                 {info &&
                   Object.entries(info.gpu).map(([k, v]) => (
@@ -97,7 +97,7 @@ export function Settings(): React.JSX.Element {
                     <div className="text-[11px] text-fg-subtle">{m.task} · {m.sizeMB} MB {m.note ? `· ${m.note}` : ''}</div>
                     {p !== undefined && p > 0 && p < 1 && (
                       <div className="mt-1.5 h-1 rounded-full bg-ink-600 overflow-hidden">
-                        <motion.div className="h-full bg-[image:var(--gradient-aurora)]" animate={{ width: `${p * 100}%` }} />
+                        <motion.div className="h-full bg-accent" animate={{ width: `${p * 100}%` }} />
                       </div>
                     )}
                   </div>
@@ -181,8 +181,7 @@ function TeamWorkspace(): React.JSX.Element {
         <Row k="워크스페이스" v={ws?.kind === 'server' ? <Badge tone="safe" dot>팀 서버</Badge> : ws?.shared ? <Badge tone="info" dot>팀 공유 폴더</Badge> : <Badge>개인 (이 PC)</Badge>} />
         <Row k="저장 위치" v={<span className="ae-num text-[11px] break-all">{ws?.dir}</span>} />
         <Row k="사용자" v={`${ws?.user ?? ''}${ws?.role ? ` · ${ws.role}` : ''}`} />
-        <Row k="플랜" v={<Badge tone="ai">Pro · 팀</Badge>} />
-        {!web && (
+                {!web && (
           <div className="flex gap-2 pt-2">
             <Button size="sm" variant="primary" onClick={() => window.api.workspace.choose().then((d) => (d && toast('success', '팀 워크스페이스로 전환했습니다', d), refresh()))}>
               팀 공유 폴더 선택…
@@ -197,7 +196,7 @@ function TeamWorkspace(): React.JSX.Element {
       </Card>
       {!web && (
         <Card>
-          <div className="text-[13px] font-semibold">팀 서버 연결 (SaaS)</div>
+          <div className="text-[13px] font-medium">팀 서버 연결 (SaaS)</div>
           <p className="text-[12px] text-fg-muted">사내 또는 클라우드에 띄운 Aerolume 팀 서버(server/aerolume-server.mjs)에 연결하면 계정·역할 권한(viewer/editor/admin), 서버 버전 기록, 동시 저장 충돌 감지를 사용합니다.</p>
           <label className="block text-[12px] text-fg-muted">
             서버 주소
@@ -213,10 +212,10 @@ function TeamWorkspace(): React.JSX.Element {
         </Card>
       )}
       <Card>
-        <div className="text-[13px] font-semibold">팀 협업 방식</div>
+        <div className="text-[13px] font-medium">팀 협업 방식</div>
         <ul className="text-[12px] text-fg-muted space-y-1.5 list-disc pl-4">
           <li>OneDrive · Dropbox · Google Drive · 사내 NAS의 같은 폴더를 팀원 모두 워크스페이스로 지정하면 프로젝트 목록을 함께 씁니다.</li>
-          <li>저장할 때마다 직전 버전이 보관되고(최근 20개), 저장한 사람이 기록됩니다 — 명령 팔레트 › 버전 기록.</li>
+          <li>저장할 때마다 직전 버전이 보관되고(최근 20개), 저장한 사람이 기록됩니다. 명령 팔레트 › 버전 기록에서 봅니다.</li>
           <li>외부 협력사·관제에는 .aerolume 프로젝트 파일 또는 비행 패키지(.zip)와 안전 리포트로 전달합니다.</li>
           <li>계정·권한이 필요하면 팀 서버를 띄워 연결하세요: 뷰어는 열람만, 에디터는 저장, 관리자는 삭제까지 가능하며 다른 사람이 먼저 저장하면 덮어쓰지 않고 알려 줍니다.</li>
         </ul>

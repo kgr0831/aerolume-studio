@@ -95,7 +95,7 @@ export function Timeline(): React.JSX.Element {
       {/* ---------- timeline panel ---------- */}
       <section className="h-[280px] shrink-0 bg-panel border-t border-line-subtle flex flex-col">
         <div className="h-10 flex items-center gap-3 px-3 border-b border-line-subtle">
-          <span className="text-[12px] font-semibold">타임라인</span>
+          <span className="text-[12px] font-medium">타임라인</span>
           {plan && <Badge tone="info">{plan.duration.toFixed(1)}s</Badge>}
           {metrics && (metrics.violations.length ? <Badge tone="danger" dot>위반 {metrics.violations.length}</Badge> : <Badge tone="safe" dot>무충돌</Badge>)}
           <div className="ml-auto flex items-center gap-2 text-[11px] text-fg-subtle">
@@ -144,7 +144,7 @@ export function Timeline(): React.JSX.Element {
               {/* transitions */}
               <div className="relative h-10 border-b border-line-subtle/50">
                 {trans.map((t, i) => (
-                  <div key={i} className="absolute top-3 h-4 rounded-sm bg-[image:var(--gradient-aurora)] opacity-30" style={{ left: t.t0 * pps, width: (t.t1 - t.t0) * pps }} title={`${(t.t1 - t.t0).toFixed(1)}s · ${t.paths[0].length > 2 ? '레인 우회' : '직선(CAPT)'}`} />
+                  <div key={i} className="absolute top-3 h-4 rounded-sm bg-accent opacity-30" style={{ left: t.t0 * pps, width: (t.t1 - t.t0) * pps }} title={`${(t.t1 - t.t0).toFixed(1)}s · ${t.paths[0].length > 2 ? '레인 우회' : '직선(CAPT)'}`} />
                 ))}
               </div>
               {/* colour track */}
@@ -158,11 +158,11 @@ export function Timeline(): React.JSX.Element {
               {/* safety markers */}
               <div className="relative h-10">
                 {metrics?.violations.slice(0, 400).map((v, i) => (
-                  <button key={i} title={`${v.kind} · 드론 ${v.drones.map((d) => d + 1).join(',')} · ${v.value.toFixed(2)}/${v.limit}`} onClick={() => (clock.t = v.t)} className={cx('absolute top-2.5 size-3 -ml-1.5 rotate-45 rounded-[2px]', v.kind === 'separation' || v.kind === 'geofence' || v.kind === 'altitude' ? 'bg-danger shadow-glow-danger' : 'bg-warn')} style={{ left: v.t * pps }} />
+                  <button key={i} title={`${v.kind} · 드론 ${v.drones.map((d) => d + 1).join(',')} · ${v.value.toFixed(2)}/${v.limit}`} onClick={() => (clock.t = v.t)} className={cx('absolute top-2.5 size-3 -ml-1.5 rotate-45 rounded-[2px]', v.kind === 'separation' || v.kind === 'geofence' || v.kind === 'altitude' ? 'bg-danger' : 'bg-warn')} style={{ left: v.t * pps }} />
                 ))}
               </div>
               {/* playhead */}
-              <motion.div ref={head} className="absolute top-0 bottom-0 left-0 w-0.5 bg-accent shadow-glow pointer-events-none">
+              <motion.div ref={head} className="absolute top-0 bottom-0 left-0 w-0.5 bg-accent pointer-events-none">
                 <span ref={bubble} className="absolute -top-0 left-1 rounded-xs bg-accent text-fg-on-accent ae-num text-[10px] px-1">0.00s</span>
               </motion.div>
             </div>

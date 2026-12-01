@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MotionConfig } from 'motion/react'
-import { Building2, FilePlus2, Save, Sparkles, MapPin, ShieldCheck, Package, History, FileDown, FileUp, Users } from 'lucide-react'
+import { Building2, FilePlus2, Save, MapPin, ShieldCheck, Package, History, FileDown, FileUp, Users } from 'lucide-react'
 import { NAV, Shell, saveAndNotify, toast, type Command } from './shell/Shell'
 import { useStudio } from './state/store'
 import { loadSeoulDemo } from './state/demo'
@@ -37,7 +37,7 @@ export default function App(): React.JSX.Element {
     return [
       ...NAV.map((n) => ({ id: `go-${n.id}`, label: `${n.label}로 이동`, hint: `Ctrl+${n.key}`, icon: n.icon, run: () => s.go(n.id) })),
       { id: 'new', label: '새 프로젝트', icon: FilePlus2, run: () => s.newProject() },
-      { id: 'demo', label: '서울 드론쇼 데모 불러오기', hint: '노들섬 · 300대', icon: Sparkles, run: () => loadSeoulDemo().then(() => useStudio.setState({ screen: 'simulate', playing: true })) },
+      { id: 'demo', label: '서울 드론쇼 데모 불러오기', hint: '노들섬 · 300대', icon: Building2, run: () => loadSeoulDemo().then(() => useStudio.setState({ screen: 'simulate', playing: true })) },
       { id: 'save', label: '프로젝트 저장', hint: 'Ctrl+S', icon: Save, run: () => void saveAndNotify() },
       { id: 'check', label: '안전 검사 실행', icon: ShieldCheck, run: () => s.rebuild().then(() => s.go('safety')) },
       { id: 'export', label: '비행 패키지 내보내기', icon: Package, run: () => s.go('export') },

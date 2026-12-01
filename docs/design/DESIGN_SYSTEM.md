@@ -1,5 +1,22 @@
 # Aerolume Studio — Design System v1.0 ("Night Sky over the Han")
 
+> **v2 (2026-12-01, taste pass) — 이 절이 아래 v1 내용보다 우선합니다.** 사용자 피드백 "UI가 AI 티 난다"에 따라
+> tasteskill(design-taste-frontend 2.5.1) 기준으로 다시 정했습니다. 코드 토큰(`tokens.css`)은 이미 v2 값입니다. Figma 파일은 MCP 한도로 아직 v1입니다.
+>
+> | 항목 | v1 | v2 |
+> | --- | --- | --- |
+> | 팔레트 | 남색(ink) + 시안 + 보라(Aurora) | 딜링 결과 `soot-pale-lime`: 바탕 #0f0f0f · 면 #1a1a1a · 글자 #fff · 보조 #8f8f8f · 강조 #dafa9c(연라임) 하나 |
+> | 보라색 | AI·보조 강조 | 사용 안 함(스킬 금지 항목). 보조는 중성 회색 |
+> | 그라데이션·글로우 | 시안→보라 그라데이션, 네온 글로우 | 단색 면, 글로우 없음, 포커스는 링만 |
+> | 유리 패널·노이즈 | blur 28 + saturate, 필름 노이즈 | 94% 불투명 면, 블러·노이즈 없음 |
+> | 모서리 | 4–20px | sharp: 2/4/4/6/8px (전문 도구) |
+> | 서체 | Pretendard + Geist / Geist Mono | 딜링 결과 Instrument Sans(라틴) + Pretendard(한글) + DM Mono, 제목 400–500 |
+> | 카피 | 문학적 히어로, em dash, 가짜 Pro·플랜 배지, 기능 나열 | 하는 일을 그대로 말하는 문장, 동사+대상 버튼, 실제 데이터(명소·이륙 지점·작업 공간)만 |
+> | 로고 | 그라데이션 삼각형 + 점 | 강조색 정사각형 안 이니셜 "A" |
+>
+> 3D 뷰포트의 드론 조명·블룸은 쇼 콘텐츠이므로 그대로 둡니다(강조색 규칙의 예외).
+
+
 > Source of truth: Figma **Aerolume Studio — Design System & Wireflow**
 > https://www.figma.com/design/C2IuWJImsJIDtL8BAwfubM (page `🎨 Design System`)
 > Code tokens: `app/src/renderer/src/styles/tokens.css` (names match Figma variable code syntax 1:1).

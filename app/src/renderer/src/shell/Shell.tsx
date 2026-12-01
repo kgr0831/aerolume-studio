@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { create } from 'zustand'
 import {
   Home, ScanLine, Grid3x3, ListVideo, Building2, ShieldCheck, PackageCheck, Settings, Search, Cpu, CheckCircle2,
-  AlertTriangle, XCircle, Info, Save, Sparkles, type LucideIcon
+  AlertTriangle, XCircle, Info, Save, type LucideIcon
 } from 'lucide-react'
 import { useStudio, type Screen } from '@renderer/state/store'
 import { verdict } from '@renderer/core/show'
@@ -54,7 +54,7 @@ function Toasts(): React.JSX.Element {
             >
               <I size={18} className={cx('mt-0.5 shrink-0', toastColor[t.tone])} />
               <div className="min-w-0">
-                <div className="text-[13px] font-semibold">{t.title}</div>
+                <div className="text-[13px] font-medium">{t.title}</div>
                 {t.body && <div className="text-[12px] text-fg-muted mt-0.5">{t.body}</div>}
               </div>
             </motion.div>
@@ -153,7 +153,7 @@ function TitleBar(): React.JSX.Element {
     <header className="drag relative z-[100] flex items-center h-[var(--layout-titlebar)] bg-app border-b border-line-subtle" style={{ paddingLeft: isMac ? 84 : 14, paddingRight: isMac || isWeb ? 14 : 150 }}>
       <div className="flex items-center gap-2">
         <Logo />
-        <span className="font-brand font-semibold tracking-[-0.01em] text-[13px]">Aerolume</span>
+        <span className="font-medium tracking-[-0.01em] text-[13px]" style={{ fontFamily: 'var(--font-wordmark)' }}>Aerolume</span>
         <span className="text-fg-subtle text-[13px]">/</span>
         <span className="text-[13px] text-fg-muted truncate max-w-[240px]">{name}</span>
         {dirty ? (
@@ -171,9 +171,6 @@ function TitleBar(): React.JSX.Element {
           <Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd>
           <Kbd>K</Kbd>
         </button>
-        <Badge tone="ai">
-          <Sparkles size={11} /> Pro
-        </Badge>
       </div>
     </header>
   )
@@ -218,20 +215,12 @@ function Stepper(): React.JSX.Element | null {
   )
 }
 
+/** initial mark: an "A" set in the accent tile, nothing else */
 export function Logo({ size = 18 }: { size?: number }): React.JSX.Element {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-      <defs>
-        <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3fe3ff" />
-          <stop offset="1" stopColor="#7d5cff" />
-        </linearGradient>
-      </defs>
-      <path d="M12 2 L21 20 H3 Z" fill="none" stroke="url(#lg)" strokeWidth="2" strokeLinejoin="round" />
-      {[[12, 9], [9, 15], [15, 15], [12, 15]].map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r="1.4" fill="#8af0ff" />
-      ))}
-    </svg>
+    <span aria-hidden className="inline-grid place-items-center rounded-[3px] bg-accent text-fg-on-accent font-medium leading-none" style={{ width: size, height: size, fontSize: size * 0.62 }}>
+      A
+    </span>
   )
 }
 
@@ -244,7 +233,7 @@ function Rail(): React.JSX.Element {
         const active = screen === n.id
         return (
           <div key={n.id} className={cx('relative', k === items.length - 1 && 'mt-auto')}>
-            {active && <motion.span layoutId="rail-ind" transition={spring.snappy} className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r-full bg-accent shadow-glow" />}
+            {active && <motion.span layoutId="rail-ind" transition={spring.snappy} className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r-full bg-accent" />}
             <button
               aria-label={n.label}
               aria-current={active ? 'page' : undefined}
@@ -273,7 +262,7 @@ function StatusBar({ gpu }: { gpu?: string }): React.JSX.Element {
       <span>장면 <span className="ae-num text-fg-muted">{keyframes.length}</span></span>
       {plan && <span>길이 <span className="ae-num text-fg-muted">{plan.duration.toFixed(1)}s</span></span>}
       {planning ? (
-        <span className="text-accent animate-breathe">경로 계획 중…</span>
+        <span className="text-accent">경로 계획 중…</span>
       ) : (
         planMs !== undefined && <span>계획 <span className="ae-num">{planMs.toFixed(0)}ms</span></span>
       )}

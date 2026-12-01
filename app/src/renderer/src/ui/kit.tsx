@@ -29,10 +29,10 @@ export function Button({
   const h = size === 'sm' ? 'h-7 px-2.5 text-[12px] gap-1.5' : size === 'lg' ? 'h-10 px-4 text-[14px] gap-2' : 'h-8 px-3 text-[13px] gap-1.5'
   const v: Record<Variant, string> = {
     primary:
-      'bg-accent text-fg-on-accent hover:bg-accent-hover active:bg-accent-pressed shadow-[var(--shadow-button-primary)] hover:shadow-glow font-semibold',
+      'bg-accent text-fg-on-accent hover:bg-accent-hover active:bg-accent-pressed',
     secondary: 'bg-raised text-fg border border-line hover:bg-hover hover:border-line-strong',
     ghost: 'text-fg-muted hover:text-fg hover:bg-hover',
-    ai: 'text-white font-semibold bg-[image:var(--gradient-aurora-diagonal)] hover:shadow-glow-ai',
+    ai: 'bg-accent text-fg-on-accent hover:bg-accent-hover active:bg-accent-pressed',
     danger: 'bg-danger-soft text-danger border border-[rgb(255_93_115/0.3)] hover:bg-[rgb(255_93_115/0.2)]'
   }
   return (
@@ -40,14 +40,13 @@ export function Button({
       whileTap={{ scale: 0.97 }}
       transition={spring.snappy}
       className={cx(
-        'relative inline-flex items-center justify-center rounded-md font-medium whitespace-nowrap overflow-hidden transition-[background,box-shadow,color,border] duration-[var(--duration-fast)] disabled:opacity-40 disabled:pointer-events-none no-drag',
+        'relative inline-flex items-center justify-center rounded-md font-medium whitespace-nowrap overflow-hidden hover:-translate-y-px transition-[background,box-shadow,color,border,transform] duration-[var(--duration-fast)] disabled:opacity-40 disabled:pointer-events-none no-drag',
         h,
         v[variant],
         className
       )}
       {...(rest as object)}
     >
-      {(variant === 'primary' || variant === 'ai') && <span className="pointer-events-none absolute inset-0 bg-[image:var(--gradient-button-sheen)] opacity-60" />}
       {loading ? <span className="size-3.5 rounded-full border-2 border-current border-t-transparent animate-spin-slow" /> : Icon && <Icon size={size === 'lg' ? 18 : 15} strokeWidth={1.75} />}
       {children && <span className="relative">{children}</span>}
       {IconR && <IconR size={15} strokeWidth={1.75} />}
@@ -148,8 +147,8 @@ export function Slider({ label, value, min, max, step = 1, unit = '', onChange, 
       </div>
       <div className="relative h-5 flex items-center">
         <div className="absolute inset-x-0 h-1 rounded-full bg-ink-600" />
-        <div className="absolute left-0 h-1 rounded-full bg-[image:var(--gradient-aurora)]" style={{ width: `${pct}%` }} />
-        <motion.div className="absolute size-3.5 -ml-[7px] rounded-full bg-white shadow-glow pointer-events-none" style={{ left: `${pct}%` }} animate={{ scale: drag ? 1.25 : 1 }} transition={spring.snappy} />
+        <div className="absolute left-0 h-1 rounded-full bg-accent" style={{ width: `${pct}%` }} />
+        <motion.div className="absolute size-3.5 -ml-[7px] rounded-full bg-white pointer-events-none" style={{ left: `${pct}%` }} animate={{ scale: drag ? 1.25 : 1 }} transition={spring.snappy} />
         {drag && (
           <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="absolute -top-7 -translate-x-1/2 rounded-xs bg-overlay border border-line px-1.5 py-0.5 ae-num text-[11px] pointer-events-none" style={{ left: `${pct}%` }}>
             {text}
@@ -196,7 +195,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   return (
     <label className="flex items-center justify-between gap-3 cursor-pointer no-drag">
       <span className="text-[12px] text-fg-muted">{label}</span>
-      <button role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={cx('relative w-8 h-[18px] rounded-full transition-colors duration-[var(--duration-base)]', checked ? 'bg-accent shadow-glow' : 'bg-ink-600')}>
+      <button role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={cx('relative w-8 h-[18px] rounded-full transition-colors duration-[var(--duration-base)]', checked ? 'bg-accent' : 'bg-ink-600')}>
         <motion.span initial={false} animate={{ x: checked ? 14 : 0 }} transition={spring.snappy} className="absolute top-[2px] left-[2px] size-[14px] rounded-full bg-white" />
       </button>
     </label>
@@ -226,13 +225,13 @@ const toneCls: Record<Tone, string> = {
   warn: 'bg-warn-soft text-warn',
   danger: 'bg-danger-soft text-danger',
   info: 'bg-info-soft text-info',
-  ai: 'bg-aurora-soft text-aurora',
+  ai: 'bg-hover text-fg-muted',
   neutral: 'bg-hover text-fg-muted'
 }
 export function Badge({ tone = 'neutral', children, dot, pulse }: { tone?: Tone; children: ReactNode; dot?: boolean; pulse?: boolean }): React.JSX.Element {
   return (
-    <span className={cx('inline-flex items-center gap-1.5 h-5 px-2 rounded-full text-[11px] font-semibold whitespace-nowrap', toneCls[tone])}>
-      {dot && <span className={cx('size-1.5 rounded-full bg-current', pulse && 'animate-breathe')} />}
+    <span className={cx('inline-flex items-center gap-1.5 h-5 px-2 rounded-full text-[11px] font-medium whitespace-nowrap', toneCls[tone])}>
+      {dot && <span className={cx('size-1.5 rounded-full bg-current', pulse && 'animate-pulse')} />}
       {children}
     </span>
   )
@@ -259,7 +258,7 @@ export function MetricCard({ label, value, unit, digits = 1, tone = 'neutral', h
         {tone !== 'neutral' && <span className="size-1.5 rounded-full" style={{ background: color, boxShadow: `0 0 8px ${color}` }} />}
       </div>
       <div className="mt-1 flex items-baseline gap-1">
-        <Ticker value={value} digits={digits} className="text-[20px] leading-6 font-semibold text-fg" />
+        <Ticker value={value} digits={digits} className="text-[20px] leading-6 font-medium text-fg" />
         {unit && <span className="text-[12px] text-fg-subtle">{unit}</span>}
       </div>
       {hint && <div className="mt-0.5 text-[11px] text-fg-subtle">{hint}</div>}

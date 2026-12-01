@@ -65,18 +65,18 @@ export function ExportScreen(): React.JSX.Element {
   return (
     <div className="absolute inset-0 flex">
       <div className="flex-1 overflow-y-auto px-10 py-8">
-        <h1 className="text-[24px] leading-8 font-semibold tracking-[-0.015em]">비행 패키지 내보내기</h1>
+        <h1 className="text-[24px] leading-8 font-medium tracking-[-0.015em]">비행 패키지 내보내기</h1>
         <p className="text-[13px] text-fg-muted mt-1">
           {s.name} · 드론 {n}대 · {plan.duration.toFixed(1)}초
         </p>
         <div className="grid grid-cols-2 gap-4 mt-6 max-w-[820px]">
           <Target icon={Table} title="드론별 CSV (Skybrush 임포트 형식)" body="drones/Drone_0001.csv … · Time [msec], x, y, z [m] (ENU), RGB 0–255. Skybrush Studio for Blender의 CSV 임포트로 .skyc 생성" on />
-          <Target icon={Package} title="show.json (무손실)" body="5차 다항식 구간 전체 · 한계값 · 지표 — 자체 지상국·후처리 도구 연동용 원본 데이터" on />
+          <Target icon={Package} title="show.json (무손실)" body="5차 다항식 구간 전체 · 한계값 · 지표. 자체 지상국·후처리 도구에서 읽는 원본 데이터" on />
           <Target icon={FileText} title="안전 리포트 (HTML/PDF 인쇄)" body="판정 · 지표 · 위반 목록 · 검증 방식 · 법적 고지" on />
-          <Target icon={ShieldAlert} title=".skyc 직접 생성" body="조명 바이트코드 사양이 공개되지 않아 미지원 — CSV 임포트 경로 사용" />
+          <Target icon={ShieldAlert} title=".skyc 직접 생성" body="조명 바이트코드 사양이 공개되지 않아 지원하지 않습니다. CSV를 Skybrush에서 가져오세요" />
         </div>
         <div className="mt-6 max-w-[820px] rounded-lg bg-raised border border-line-subtle p-4 text-[12px] text-fg-muted space-y-1.5">
-          <div className="text-[13px] font-semibold text-fg">좌표 &amp; 파일</div>
+          <div className="text-[13px] font-medium text-fg">좌표 &amp; 파일</div>
           <div>좌표계: 쇼 원점 기준 로컬 ENU (x 동, y 북, z 상) · 단위 m · 시간 ms</div>
           <div>지점별 원점 = 이륙장 중심, 좌표축은 실제 동·북·상(ENU)으로 회전 반영 · sites.json에 위경도·방위 기록</div>
           <ul className="space-y-0.5">
@@ -96,7 +96,7 @@ export function ExportScreen(): React.JSX.Element {
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring.gentle} className="mt-6 max-w-[820px] rounded-lg border border-safe/30 bg-safe-soft p-4 flex items-center gap-3">
             <CheckCircle2 className="text-safe" />
             <div className="flex-1 min-w-0">
-              <div className="text-[13px] font-semibold">내보내기 완료</div>
+              <div className="text-[13px] font-medium">내보내기 완료</div>
               <div className="text-[12px] text-fg-muted truncate ae-num">{done}</div>
             </div>
             <Button size="sm" icon={FolderOpen} onClick={() => window.api.reveal(done)}>
@@ -144,7 +144,7 @@ function Target({ icon: Icon, title, body, on }: { icon: typeof Package; title: 
     <motion.div whileHover={{ y: -2 }} transition={spring.gentle} className={cx('rounded-lg border p-4 h-[150px]', on ? 'border-accent/40 bg-accent-soft/40' : 'border-line-subtle bg-raised opacity-60')}>
       <div className="flex items-center gap-2">
         <Icon size={18} className={on ? 'text-accent' : 'text-fg-subtle'} />
-        <span className="text-[14px] font-semibold">{title}</span>
+        <span className="text-[14px] font-medium">{title}</span>
         {on && <CheckCircle2 size={15} className="ml-auto text-accent" />}
       </div>
       <p className="mt-2 text-[12px] text-fg-muted leading-[18px]">{body}</p>

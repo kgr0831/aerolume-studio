@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, Film, Type, Shapes, Wand2, MousePointerClick, Layers, ArrowRight, Trash2, Sparkles, Box, X } from 'lucide-react'
+import { ImagePlus, Film, Type, Shapes, MousePointerClick, Layers, ArrowRight, Trash2, ScanLine, CircleDot, Box, X } from 'lucide-react'
 import type { ShapeTarget } from '@shared/types'
 import { analyzeImage, analyzeVideo, textToTarget, svgToTarget, type Pipeline, type PromptPoint } from '@renderer/core/cv'
 import { TEMPLATES, templateTarget, type TemplateId } from '@renderer/core/show'
@@ -167,7 +167,7 @@ export function Create(): React.JSX.Element {
             onChange={setView}
             options={[
               { value: 'overlay', label: '마스크', icon: Layers },
-              { value: 'points', label: '후보점', icon: Sparkles },
+              { value: 'points', label: '후보점', icon: CircleDot },
               { value: 'depth', label: '깊이', icon: Box }
             ]}
           />
@@ -208,8 +208,7 @@ export function Create(): React.JSX.Element {
             ).map(([id, label, hint]) => (
               <button key={id} onClick={() => (setPipeline(id), source && run(source, { pipeline: id, points }))} className={cx('relative text-left rounded-md px-3 py-2 border transition-colors', pipeline === id ? 'border-accent/60 bg-accent-soft' : 'border-line-subtle hover:bg-hover')}>
                 <div className="text-[13px] font-medium flex items-center gap-1.5">
-                  {id === 'subject' || id === 'prompt' ? <Wand2 size={13} className="text-aurora" /> : null}
-                  {label}
+                                    {label}
                 </div>
                 <div className="text-[11px] text-fg-subtle">{hint}</div>
               </button>
@@ -296,7 +295,7 @@ function DropZone({ onPick }: { onPick: () => void }): React.JSX.Element {
       >
         <div className="absolute inset-0 rounded-2xl bg-[radial-gradient(ellipse_at_center,rgb(63_227_255/0.08),transparent_70%)] opacity-0 group-hover:opacity-100 transition-opacity" />
         <ImagePlus size={36} className="mx-auto text-accent mb-4" strokeWidth={1.4} />
-        <div className="text-[18px] font-semibold">이미지 · 영상 · SVG를 끌어다 놓으세요</div>
+        <div className="text-[18px] font-medium">이미지 · 영상 · SVG를 끌어다 놓으세요</div>
         <div className="mt-2 text-[13px] text-fg-muted">SAM 2.1 피사체 분할 · Depth Anything V2 깊이 · Lucas–Kanade 추적이 이 PC의 GPU에서 실행됩니다</div>
         <div className="mt-1 text-[12px] text-fg-subtle">인터넷 없이도 고전 파이프라인으로 동작</div>
       </motion.button>
@@ -317,14 +316,14 @@ const stageLabel = (s: string): string => (s.startsWith('download:') ? `모델 �
 function BusyChip({ busy, onCancel }: { busy: { stage: string; progress: number }; onCancel: () => void }): React.JSX.Element {
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 ae-glass rounded-xl px-4 py-2.5 flex items-center gap-3 w-[380px]">
-      <Sparkles size={16} className="text-aurora animate-breathe" />
+      <ScanLine size={16} className="text-accent" />
       <div className="flex-1">
         <div className="text-[12px] flex justify-between">
           <span>{stageLabel(busy.stage)}</span>
           <span className="ae-num text-fg-subtle">{Math.round(busy.progress * 100)}%</span>
         </div>
         <div className="mt-1 h-1 rounded-full bg-ink-600 overflow-hidden">
-          <motion.div className="h-full bg-[image:var(--gradient-aurora)]" animate={{ width: `${Math.max(4, busy.progress * 100)}%` }} transition={spring.gentle} />
+          <motion.div className="h-full bg-accent" animate={{ width: `${Math.max(4, busy.progress * 100)}%` }} transition={spring.gentle} />
         </div>
       </div>
       <button onClick={onCancel} className="text-[12px] text-fg-subtle hover:text-fg">취소</button>
@@ -355,10 +354,10 @@ function AnalysisView({ source, result, view, busy, points, onClick }: { source:
     const strokes = /:(ink|lines|edges)/.test(result.meta.pipeline)
     if (view === 'overlay' && strokes) {
       // line art: draw the traced strokes themselves (open polylines) over the image
-      g.strokeStyle = '#8af0ff'
+      g.strokeStyle = '#e9fcc8'
       g.lineWidth = Math.max(1.5, result.width / 600)
       g.lineJoin = g.lineCap = 'round'
-      g.shadowColor = '#3fe3ff'
+      g.shadowColor = '#dafa9c'
       g.shadowBlur = 6
       for (const ct of result.contours) {
         g.beginPath()
@@ -369,15 +368,15 @@ function AnalysisView({ source, result, view, busy, points, onClick }: { source:
       const img = g.createImageData(result.width, result.height)
       for (let i = 0; i < result.mask.length; i++)
         if (result.mask[i]) {
-          img.data[i * 4] = 63
-          img.data[i * 4 + 1] = 227
-          img.data[i * 4 + 2] = 255
+          img.data[i * 4] = 218
+          img.data[i * 4 + 1] = 250
+          img.data[i * 4 + 2] = 156
           img.data[i * 4 + 3] = 70
         }
       g.putImageData(img, 0, 0)
-      g.strokeStyle = '#8af0ff'
+      g.strokeStyle = '#e9fcc8'
       g.lineWidth = Math.max(1.5, result.width / 500)
-      g.shadowColor = '#3fe3ff'
+      g.shadowColor = '#dafa9c'
       g.shadowBlur = 8
       for (const ct of result.contours) {
         g.beginPath()
@@ -404,7 +403,7 @@ function AnalysisView({ source, result, view, busy, points, onClick }: { source:
     <div className="absolute inset-0 grid place-items-center p-10">
       <div
         ref={box}
-        className={cx('relative max-w-full max-h-full ae-grain overflow-hidden rounded-lg shadow-e3', source?.kind === 'image' && 'cursor-crosshair')}
+        className={cx('relative max-w-full max-h-full overflow-hidden rounded-lg shadow-e3', source?.kind === 'image' && 'cursor-crosshair')}
         style={{ aspectRatio: String(aspect), height: aspect > 1.4 ? 'auto' : '100%', width: aspect > 1.4 ? '100%' : 'auto' }}
         onClick={(e) => {
           const r = box.current!.getBoundingClientRect()
