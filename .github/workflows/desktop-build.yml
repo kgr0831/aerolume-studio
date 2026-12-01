@@ -85,7 +85,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
+      # the browser build never loads onnxruntime-node: skip its CUDA download (flaky NuGet fetch on Linux)
       - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run web:build
       - uses: actions/upload-pages-artifact@v3
         with:
