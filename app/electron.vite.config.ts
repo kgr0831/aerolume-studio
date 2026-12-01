@@ -6,7 +6,11 @@ import tailwindcss from '@tailwindcss/vite'
 const shared = { '@shared': resolve('src/shared') }
 
 export default defineConfig({
-  main: { resolve: { alias: shared } },
+  main: {
+    resolve: { alias: shared },
+    // second entry: the utility process that hosts native ONNX Runtime (src/main/cvNative.ts forks out/main/cvHost.js)
+    build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), cvHost: resolve('src/main/cv/host.ts') } } }
+  },
   preload: {},
   renderer: {
     resolve: {

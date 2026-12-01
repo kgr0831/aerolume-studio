@@ -155,10 +155,7 @@ export function createNativeCv(o: {
     for (let id = 0; id < 4; id++) {
       let s: Session
       try {
-        s = await ort.InferenceSession.create(file, {
-          executionProviders: [{ name: 'dml', deviceId: id }],
-          logSeverityLevel: 3
-        })
+        s = await ort.InferenceSession.create(file, opts({ name: 'dml', deviceId: id }))
       } catch {
         break // no adapter with this index
       }
@@ -185,6 +182,15 @@ export function createNativeCv(o: {
     return best
   }
 
+  /** no CPU memory arena / pattern planning: the arena grows in large aligned blocks, and on macOS one such
+   *  allocation aborted the process (ORT BFCArena::Extend under Chromium's allocator). Plain allocations instead. */
+  const opts = (ep: EP): import('onnxruntime-node').InferenceSession.SessionOptions => ({
+    executionProviders: [ep],
+    logSeverityLevel: 3,
+    enableCpuMemArena: false,
+    enableMemPattern: false
+  })
+
   const sessions = new Map<string, Promise<{ session: Session; backend: string }>>()
   /** providers that failed at run time for a model (e.g. a DirectML kernel error): skipped on the retry */
   const failed = new Map<string, Set<string>>()
@@ -210,10 +216,7 @@ export function createNativeCv(o: {
         for (const c of chain) {
           if (failed.get(key)?.has(c.name.replace(/#.*/, ''))) continue
           try {
-            const s = await ort.InferenceSession.create(file, {
-              executionProviders: [c.ep as EP],
-              logSeverityLevel: 3
-            })
+            const s = await ort.InferenceSession.create(file, opts(c.ep))
             return { session: s, backend: c.name }
           } catch (e) {
             err = e

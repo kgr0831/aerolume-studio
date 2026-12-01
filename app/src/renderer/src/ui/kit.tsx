@@ -1,6 +1,7 @@
 import { animate, motion, useMotionValue, useTransform } from 'motion/react'
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 
 /** springs from the design system (WIREFLOW §Motion) */
 export const spring = {
@@ -207,7 +208,8 @@ export function Section({ title, children, action, defaultOpen = true }: { title
   return (
     <section className="border-b border-line-subtle">
       <header className="flex items-center justify-between h-10 px-4">
-        <button className="overline hover:text-fg-muted transition-colors" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <button className="overline flex items-center gap-1 hover:text-fg-muted transition-colors" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <ChevronRight size={12} className={cx('transition-transform', open && 'rotate-90')} />
           {title}
         </button>
         {action}

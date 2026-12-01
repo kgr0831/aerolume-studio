@@ -113,7 +113,8 @@ export function Create(): React.JSX.Element {
             <IconButton icon={Type} label="텍스트로 형상 만들기" onClick={() => text && (setSource(null), setResult(textToTarget(text)))} />
           </div>
         </Section>
-        <Section title="템플릿">
+        {/* optional starter shapes: collapsed so a new project does not look pre-filled */}
+        <Section title="기본 도형 템플릿 (선택)" defaultOpen={false}>
           <div className="grid grid-cols-3 gap-2">
             {TEMPLATES.map((t) => (
               <button key={t.id} onClick={() => (setSource(null), setResult(templateTarget(t.id as TemplateId)))} className="group rounded-md bg-raised border border-line-subtle hover:border-line-strong p-2 text-[11px] text-fg-muted hover:text-fg transition-colors">
