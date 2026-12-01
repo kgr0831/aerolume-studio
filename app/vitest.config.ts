@@ -8,6 +8,8 @@ export default defineConfig({
     // real-model suites load onnxruntime-node at import time (no binary on some platforms, e.g. Intel macs):
     // they are collected only when asked for with CV_E2E=1
     exclude: process.env.CV_E2E ? configDefaults.exclude : [...configDefaults.exclude, 'tests/**/*.e2e.test.ts'],
-    environment: 'node'
+    environment: 'node',
+    // slower CI machines (Intel macOS runner) need more than the 5 s default for the planner suites
+    testTimeout: 30_000
   }
 })
