@@ -1,0 +1,77 @@
+@import 'tailwindcss';
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import '../styles/tokens.css';
+
+/* primitive ink ramp as Tailwind colours (bg-ink-600, bg-ink-950/60 …); values mirror tokens.css */
+@theme {
+  --color-ink-950: #04060d;
+  --color-ink-900: #070b16;
+  --color-ink-850: #0a1020;
+  --color-ink-800: #0e1628;
+  --color-ink-750: #121c32;
+  --color-ink-700: #17223c;
+  --color-ink-600: #1f2c4a;
+  --color-ink-500: #2a3a5e;
+  --color-ink-400: #3a4b73;
+  --color-ink-300: #5b6b91;
+  --color-ink-200: #8a97b8;
+  --color-ink-100: #b7c1da;
+  --color-ink-50: #e8edfa;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-bg-app);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-body-m);
+  line-height: var(--text-body-m--line-height);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ink-600) transparent;
+}
+
+/* draggable custom titlebar regions */
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.overline {
+  font-size: var(--text-overline);
+  line-height: var(--text-overline--line-height);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+}
+
+/* in-app "모션 줄이기" mirrors prefers-reduced-motion */
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+:lang(ko) {
+  word-break: keep-all;
+}

@@ -1,0 +1,466 @@
+/* ==========================================================================
+   Aerolume Studio — Design Tokens v1.0  ("Night Sky over the Han")
+   Source of truth: Figma "Aerolume Studio — Design System & Wireflow"
+   (Variables: Color / Dimension / Motion / Type). Names here == Figma code syntax.
+
+   Usage
+   - Import UNLAYERED, after `@import "tailwindcss";`  (e.g. `@import "./styles/tokens.css";`)
+     Plain :root declarations beat Tailwind's @layer theme, so default Tailwind
+     names we redefine (radius-*, font-sans, font-mono) resolve to these values.
+   - Prefer semantic tokens (--color-surface-*, --color-text-*, ...). Primitives
+     (--color-ink-*, --color-cyan-* ...) exist for charts/3D only.
+   - Dark ("Night") is the only theme in v1. A light "Day" theme would override
+     the semantic block only.
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- Color · primitives ---------- */
+  --color-ink-950: #04060d;
+  --color-ink-900: #070b16;
+  --color-ink-850: #0a1020;
+  --color-ink-800: #0e1628;
+  --color-ink-750: #121c32;
+  --color-ink-700: #17223c;
+  --color-ink-600: #1f2c4a;
+  --color-ink-500: #2a3a5e;
+  --color-ink-400: #3a4b73;
+  --color-ink-300: #5b6b91;
+  --color-ink-200: #8a97b8;
+  --color-ink-100: #b7c1da;
+  --color-ink-50: #e8edfa;
+
+  --color-cyan-300: #8af0ff;
+  --color-cyan-400: #3fe3ff; /* Lume Cyan — brand / primary */
+  --color-cyan-500: #12c2e3;
+  --color-cyan-600: #0a8fb0;
+  --color-cyan-900: #06303c;
+
+  --color-violet-300: #c9bbff;
+  --color-violet-400: #a48cff; /* Aurora Violet — AI / CV / music */
+  --color-violet-500: #7d5cff;
+  --color-violet-600: #5b3be0;
+  --color-violet-900: #1e1450;
+
+  --color-magenta-400: #ff6bd6;
+  --color-magenta-500: #e83db8;
+
+  --color-amber-300: #ffd38f;
+  --color-amber-400: #ffb547;
+  --color-amber-500: #f29a1f;
+  --color-amber-900: #3a2508;
+
+  --color-red-300: #ff9aa8;
+  --color-red-400: #ff5d73;
+  --color-red-500: #e8344f;
+  --color-red-900: #3d0f18;
+
+  --color-green-300: #8cf5c9;
+  --color-green-400: #3de0a0;
+  --color-green-500: #19b97f;
+  --color-green-900: #0a3324;
+
+  --color-blue-400: #5e9bff;
+  --color-blue-500: #3b7bf0;
+
+  --color-river-900: #061a2c;
+  --color-river-700: #0b2c48;
+  --color-river-500: #145a86;
+
+  /* ---------- Color · semantic ---------- */
+  --color-bg-app: var(--color-ink-900); /* titlebar, rail, statusbar */
+  --color-bg-viewport: var(--color-ink-950); /* 3D viewport clear color */
+  --color-bg-canvas: #050810; /* CV image canvas */
+
+  --color-surface-panel: var(--color-ink-850); /* side panels, inspector */
+  --color-surface-raised: var(--color-ink-800); /* cards, inputs */
+  --color-surface-overlay: var(--color-ink-750); /* menus, popovers, tooltips */
+  --color-surface-hover: var(--color-ink-700);
+  --color-surface-active: var(--color-ink-600); /* pressed / selected */
+  --color-surface-glass: rgb(14 22 40 / 0.64); /* glass panels over the viewport */
+  --color-surface-glass-strong: rgb(10 16 32 / 0.85); /* palette, modal, toast */
+  --color-surface-scrim: rgb(4 6 13 / 0.7);
+
+  --color-border-subtle: rgb(143 166 230 / 0.1);
+  --color-border-default: rgb(143 166 230 / 0.16);
+  --color-border-strong: rgb(143 166 230 / 0.28);
+  --color-border-glass: rgb(255 255 255 / 0.08);
+
+  --color-text-primary: #edf2ff; /* 16.9:1 on surface-panel */
+  --color-text-secondary: #aab6d3; /* 9.1:1 */
+  --color-text-tertiary: #7f8cad; /* 5.6:1 (4.7:1 on surface-hover) — lowest allowed for text */
+  --color-text-disabled: #4f5b7a; /* disabled only (WCAG exempt) */
+  --color-text-on-accent: var(--color-ink-950);
+  --color-text-link: var(--color-cyan-300);
+
+  --color-accent-primary: var(--color-cyan-400);
+  --color-accent-primary-hover: var(--color-cyan-300);
+  --color-accent-primary-pressed: var(--color-cyan-500);
+  --color-accent-primary-subtle: rgb(63 227 255 / 0.12);
+  --color-accent-secondary: var(--color-violet-400);
+  --color-accent-secondary-subtle: rgb(164 140 255 / 0.14);
+
+  --color-status-safe: var(--color-green-400);
+  --color-status-safe-subtle: rgb(61 224 160 / 0.12);
+  --color-status-warn: var(--color-amber-400);
+  --color-status-warn-subtle: rgb(255 181 71 / 0.12);
+  --color-status-danger: var(--color-red-400);
+  --color-status-danger-subtle: rgb(255 93 115 / 0.12);
+  --color-status-info: var(--color-blue-400);
+  --color-status-info-subtle: rgb(94 155 255 / 0.12);
+
+  --color-focus-ring: var(--color-cyan-300);
+
+  /* Drone light palette (show colors, timeline swatches, 3D emissive) */
+  --color-drone-white: #f4f7ff;
+  --color-drone-warm: #ffc37a;
+  --color-drone-cyan: var(--color-cyan-400);
+  --color-drone-violet: var(--color-violet-400);
+  --color-drone-magenta: var(--color-magenta-400);
+  --color-drone-red: var(--color-red-400);
+  --color-drone-green: var(--color-green-400);
+  --color-drone-blue: var(--color-blue-400);
+
+  /* Signature gradients */
+  --gradient-aurora: linear-gradient(90deg, var(--color-cyan-400), var(--color-violet-400));
+  --gradient-aurora-diagonal: linear-gradient(135deg, var(--color-cyan-400), var(--color-violet-500));
+  --gradient-night-sky: linear-gradient(180deg, #04060d 0%, #0b1430 60%, #1e1450 100%);
+  --gradient-han-river: linear-gradient(180deg, #145a86 0%, #0b2c48 40%, #04060d 100%);
+  --gradient-scan: linear-gradient(180deg, transparent, rgb(63 227 255 / 0.9) 50%, transparent);
+  --gradient-heat: linear-gradient(90deg, #1e1450, #5b3be0 25%, #3fe3ff 50%, #ffb547 75%, #ff5d73);
+  --gradient-button-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.28), transparent 50%);
+  --gradient-shimmer: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.06) 50%, transparent 70%);
+
+  /* ---------- Typography ---------- */
+  --font-sans:
+    'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo',
+    'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: Geist, 'Pretendard Variable', Pretendard, system-ui, sans-serif;
+
+  /* size / line-height / weight / tracking — matches Figma text styles */
+  --text-display-xl: 40px;
+  --text-display-xl--line-height: 48px;
+  --text-display-l: 32px;
+  --text-display-l--line-height: 40px;
+  --text-h1: 24px;
+  --text-h1--line-height: 32px;
+  --text-h2: 18px;
+  --text-h2--line-height: 26px;
+  --text-h3: 15px;
+  --text-h3--line-height: 22px;
+  --text-body-l: 15px;
+  --text-body-l--line-height: 24px;
+  --text-body-m: 13px; /* default UI size */
+  --text-body-m--line-height: 20px;
+  --text-body-s: 12px;
+  --text-body-s--line-height: 18px;
+  --text-label-m: 13px;
+  --text-label-m--line-height: 16px;
+  --text-label-s: 12px;
+  --text-label-s--line-height: 16px;
+  --text-caption: 11px;
+  --text-caption--line-height: 14px;
+  --text-overline: 10px;
+  --text-overline--line-height: 12px;
+  --text-metric-xl: 32px;
+  --text-metric-xl--line-height: 36px;
+  --text-metric-l: 20px;
+  --text-metric-l--line-height: 24px;
+  --text-mono-m: 13px;
+  --text-mono-m--line-height: 16px;
+  --text-mono-s: 11px;
+  --text-mono-s--line-height: 14px;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --tracking-display: -0.025em;
+  --tracking-heading: -0.015em;
+  --tracking-body: 0;
+  --tracking-caption: 0.01em;
+  --tracking-overline: 0.08em;
+
+  /* ---------- Space (4px grid; --space-N = N × 4px, same as Tailwind p-N) ---------- */
+  --space-0: 0px;
+  --space-0_5: 2px;
+  --space-1: 4px;
+  --space-1_5: 6px;
+  --space-2: 8px;
+  --space-2_5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* ---------- Radius ---------- */
+  --radius-none: 0px;
+  --radius-xs: 4px; /* chips, kbd */
+  --radius-sm: 6px; /* inputs, small buttons, segmented items */
+  --radius-md: 8px; /* buttons, fields */
+  --radius-lg: 12px; /* cards, panel sections */
+  --radius-xl: 16px; /* glass panels, toasts, palette */
+  --radius-2xl: 20px; /* modals, hero */
+  --radius-full: 999px;
+
+  /* ---------- Sizes / layout (px @ 1440×900 reference window) ---------- */
+  --size-control-xs: 20px;
+  --size-control-sm: 28px;
+  --size-control-md: 32px;
+  --size-control-lg: 40px;
+  --size-icon-sm: 14px;
+  --size-icon-md: 16px;
+  --size-icon-lg: 20px;
+
+  --layout-titlebar: 40px;
+  --layout-rail: 56px;
+  --layout-sidebar: 280px;
+  --layout-inspector: 320px;
+  --layout-timeline: 248px;
+  --layout-statusbar: 28px;
+  --layout-toolbar: 40px;
+
+  /* ---------- Elevation (dark UI: hairline highlight does most of the work) ---------- */
+  --shadow-elevation-1: 0 1px 2px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --shadow-elevation-2: 0 8px 24px -8px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --shadow-elevation-3: 0 16px 48px -12px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --shadow-elevation-4: 0 32px 96px -16px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --shadow-glass: 0 18px 48px -14px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --shadow-glow-cyan: 0 0 16px rgb(63 227 255 / 0.45), 0 0 2px rgb(63 227 255 / 0.6);
+  --shadow-glow-violet: 0 0 16px rgb(164 140 255 / 0.45);
+  --shadow-glow-amber: 0 0 14px rgb(255 181 71 / 0.4);
+  --shadow-glow-red: 0 0 14px rgb(255 93 115 / 0.45);
+  --shadow-focus-ring: 0 0 0 2px var(--color-bg-viewport), 0 0 0 4px var(--color-focus-ring);
+  --shadow-button-primary: inset 0 1px 0 rgb(255 255 255 / 0.45);
+
+  /* Drone light bloom (2D/DOM previews; the 3D view uses UnrealBloom, see WIREFLOW.md) */
+  --glow-drone: drop-shadow(0 0 3px currentColor) drop-shadow(0 0 12px currentColor);
+
+  /* ---------- Blur ---------- */
+  --blur-glass-sm: 12px;
+  --blur-glass: 28px;
+  --blur-glass-lg: 48px;
+  --blur-bloom: 16px;
+  --blur-scrim: 8px;
+
+  /* ---------- Grain (film noise over the viewport & hero; opacity 0.035) ---------- */
+  --grain-opacity: 0.035;
+  --grain-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+
+  /* ---------- Z-index ---------- */
+  --z-base: 0;
+  --z-viewport: 0;
+  --z-hud: 5;
+  --z-panel: 10;
+  --z-toolbar: 20;
+  --z-dropdown: 30;
+  --z-sticky: 40;
+  --z-overlay: 50;
+  --z-modal: 60;
+  --z-palette: 70;
+  --z-toast: 80;
+  --z-tooltip: 90;
+  --z-titlebar: 100;
+
+  /* ---------- Motion ---------- */
+  --duration-instant: 0ms;
+  --duration-micro: 80ms; /* press, toggle color */
+  --duration-fast: 140ms; /* hover, tooltip, focus ring */
+  --duration-base: 200ms; /* default UI transition */
+  --duration-moderate: 280ms; /* panels, tabs */
+  --duration-slow: 400ms; /* page transitions, modal, number ticker */
+  --duration-slower: 600ms; /* formation re-layout preview */
+  --duration-cinematic: 900ms; /* particle assemble, hero */
+  --duration-scan: 1200ms; /* CV scan-line pass */
+  --duration-ambient: 2400ms; /* shimmer / breathing loops */
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* M3 standard */
+  --ease-glide: cubic-bezier(0.05, 0.7, 0.1, 1); /* M3 emphasized-decelerate: enter */
+  --ease-launch: cubic-bezier(0.3, 0, 0.8, 0.15); /* M3 emphasized-accelerate: exit */
+  --ease-lume: cubic-bezier(0.16, 1, 0.3, 1); /* expo-out: tickers, glows, settle */
+  --ease-drift: cubic-bezier(0.65, 0, 0.35, 1); /* in-out: camera, ambient loops */
+  --ease-linear: linear; /* progress, scan, playback */
+
+  /* Springs for `motion` (documentation values; see WIREFLOW.md §Motion for JS objects) */
+  --spring-snappy: 'stiffness 520, damping 38, mass 1';
+  --spring-gentle: 'stiffness 260, damping 30, mass 1';
+  --spring-bouncy: 'stiffness 420, damping 20, mass 1';
+  --spring-scrub: 'stiffness 900, damping 60, mass 0.6';
+
+  /* Stagger */
+  --stagger-list: 24ms; /* list/card entrance, cap 8 items */
+  --stagger-drone: 0.6ms; /* particle assemble, cap total 300ms */
+}
+
+/* ---------- Keyframes (signature effects) ---------- */
+@keyframes ae-shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+@keyframes ae-scan {
+  from { transform: translateY(-10%); opacity: 0; }
+  8% { opacity: 1; }
+  92% { opacity: 1; }
+  to { transform: translateY(110%); opacity: 0; }
+}
+@keyframes ae-breathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@keyframes ae-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes ae-marching-ants {
+  to { stroke-dashoffset: -16; }
+}
+@keyframes ae-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Base helpers every screen relies on ---------- */
+:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
+}
+
+.ae-glass {
+  background: var(--color-surface-glass);
+  border: 1px solid var(--color-border-glass);
+  box-shadow: var(--shadow-glass);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(140%);
+  backdrop-filter: blur(var(--blur-glass)) saturate(140%);
+}
+
+.ae-grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--grain-image);
+  opacity: var(--grain-opacity);
+  mix-blend-mode: overlay;
+}
+
+.ae-skeleton {
+  background: var(--gradient-shimmer), var(--color-surface-hover);
+  background-size: 200% 100%, auto;
+  animation: ae-shimmer var(--duration-ambient) var(--ease-linear) infinite;
+  border-radius: var(--radius-sm);
+}
+
+.ae-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/* ---------- Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-micro: 0ms;
+    --duration-fast: 0ms;
+    --duration-base: 120ms; /* opacity-only cross-fades remain */
+    --duration-moderate: 120ms;
+    --duration-slow: 120ms;
+    --duration-slower: 120ms;
+    --duration-cinematic: 0ms;
+    --duration-scan: 0ms;
+    --duration-ambient: 0ms;
+    --ease-glide: linear;
+    --ease-launch: linear;
+    --ease-lume: linear;
+    --ease-drift: linear;
+    --stagger-list: 0ms;
+    --stagger-drone: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .ae-skeleton {
+    animation: none;
+    background: var(--color-surface-hover);
+  }
+}
+
+/* ---------- Tailwind v4 theme mapping ----------
+   Utilities: bg-panel, text-fg-muted, border-line, bg-accent, shadow-glow, ease-glide,
+   rounded-lg, font-sans/mono/brand, animate-shimmer ...  `inline` = utilities inline var(...)
+   so values always come from the :root tokens above. */
+@theme inline {
+  --color-app: var(--color-bg-app);
+  --color-viewport: var(--color-bg-viewport);
+  --color-canvas: var(--color-bg-canvas);
+  --color-panel: var(--color-surface-panel);
+  --color-raised: var(--color-surface-raised);
+  --color-overlay: var(--color-surface-overlay);
+  --color-hover: var(--color-surface-hover);
+  --color-active: var(--color-surface-active);
+  --color-glass: var(--color-surface-glass);
+  --color-glass-strong: var(--color-surface-glass-strong);
+  --color-scrim: var(--color-surface-scrim);
+
+  --color-line-subtle: var(--color-border-subtle);
+  --color-line: var(--color-border-default);
+  --color-line-strong: var(--color-border-strong);
+  --color-line-glass: var(--color-border-glass);
+
+  --color-fg: var(--color-text-primary);
+  --color-fg-muted: var(--color-text-secondary);
+  --color-fg-subtle: var(--color-text-tertiary);
+  --color-fg-disabled: var(--color-text-disabled);
+  --color-fg-on-accent: var(--color-text-on-accent);
+  --color-link: var(--color-text-link);
+
+  --color-accent: var(--color-accent-primary);
+  --color-accent-hover: var(--color-accent-primary-hover);
+  --color-accent-pressed: var(--color-accent-primary-pressed);
+  --color-accent-soft: var(--color-accent-primary-subtle);
+  --color-aurora: var(--color-accent-secondary);
+  --color-aurora-soft: var(--color-accent-secondary-subtle);
+
+  --color-safe: var(--color-status-safe);
+  --color-safe-soft: var(--color-status-safe-subtle);
+  --color-warn: var(--color-status-warn);
+  --color-warn-soft: var(--color-status-warn-subtle);
+  --color-danger: var(--color-status-danger);
+  --color-danger-soft: var(--color-status-danger-subtle);
+  --color-info: var(--color-status-info);
+  --color-info-soft: var(--color-status-info-subtle);
+  --color-focus: var(--color-focus-ring);
+
+  --font-brand: var(--font-display);
+
+  --shadow-e1: var(--shadow-elevation-1);
+  --shadow-e2: var(--shadow-elevation-2);
+  --shadow-e3: var(--shadow-elevation-3);
+  --shadow-e4: var(--shadow-elevation-4);
+  --shadow-glass-panel: var(--shadow-glass);
+  --shadow-glow: var(--shadow-glow-cyan);
+  --shadow-glow-ai: var(--shadow-glow-violet);
+  --shadow-glow-warn: var(--shadow-glow-amber);
+  --shadow-glow-danger: var(--shadow-glow-red);
+  --shadow-focus: var(--shadow-focus-ring);
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-glide: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-launch: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-lume: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-drift: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --animate-shimmer: ae-shimmer var(--duration-ambient) linear infinite;
+  --animate-scan: ae-scan var(--duration-scan) linear infinite;
+  --animate-breathe: ae-breathe var(--duration-ambient) var(--ease-drift) infinite;
+  --animate-spin-slow: ae-spin 1s linear infinite;
+  --animate-fade-up: ae-fade-up var(--duration-moderate) var(--ease-glide) both;
+}

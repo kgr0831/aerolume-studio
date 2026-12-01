@@ -1,0 +1,14 @@
+# Only the product is versioned here. Course files, personal documents, binaries and caches stay local.
+/*
+!/app/
+!/server/
+!/tools/
+!/docs/
+!/.github/
+!/README.md
+!/.gitignore
+/docs/archive/
+/docs/proposal/
+/docs/architecture/
+/tools/venues/.cache/
+__pycache__/

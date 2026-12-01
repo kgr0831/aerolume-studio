@@ -1,0 +1,5 @@
+numpy
+shapely>=2.1
+requests
+pillow
+osmium>=4
