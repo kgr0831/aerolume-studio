@@ -31,7 +31,7 @@ npm run build:mac    # macOS dmg — macOS에서 실행 (또는 .github/workflow
 python tools/package_mac.py <electron-v44.11.6-darwin-arm64.zip> dist/win-unpacked/resources build/icon.icns dist/AerolumeStudio-2.0.0-mac-arm64.zip
 ```
 
-macOS에서 처음 실행: 압축 해제 후 `xattr -cr "Aerolume Studio.app"` (미서명 앱의 격리 속성 제거) → 실행.
+macOS에서 처음 실행: dmg에서 앱을 응용 프로그램 폴더로 옮겨 한 번 실행 → "확인되지 않은 개발자" 안내가 뜨면 시스템 설정 › 개인정보 보호 및 보안 › "그래도 열기". (ad-hoc 서명 앱이라 Apple 공증 전까지 이 한 번의 허용이 필요합니다. 터미널이 편하면 `xattr -cr "/Applications/Aerolume Studio.app"`도 됩니다.)
 실제 모델 다운로드·추론 검증(선택): `$env:CV_E2E=1; npx vitest run tests/cv/ml.e2e.test.ts`.
 
 ## 주요 기능
@@ -47,7 +47,7 @@ macOS에서 처음 실행: 압축 해제 후 `xattr -cr "Aerolume Studio.app"` (
 
 - **Figma**: 처음 지정한 파일은 연결 계정이 보기 권한뿐이라 쓰기가 거부되어, 합의에 따라 새 파일(위 링크)을 정본으로 사용합니다. Starter 플랜의 월 MCP 호출 한도가 소진되어 화면은 HTML 임포트 레이어이며 프로토타입 링크는 없습니다.
 - **서울 3D**: 서울 전역 공개 3D 모델은 사용하지 않았고, OSM 건물 높이 태그(약 13–30%)와 추정치로 명소 7곳을 베이크했습니다. 사진 복원은 단일 사진 단안 깊이 방식(상대 깊이를 거리 슬라이더로 보정)이며, 다중 사진 3DGS 학습은 서버급 GPU가 필요해 결과 임포트만 지원합니다.
-- **macOS**: dmg는 GitHub Actions에서 빌드하고 Apple Silicon(arm64)과 Intel(x64) 러너에서 실제로 실행해 서울 데모 계획·안전 판정을 검증했습니다(`deliverables/final/mac-verification/`). Intel 러너는 GPU가 없는 VM이라 3D 대신 안내 화면이 뜨는 것까지 확인했습니다(실제 Intel Mac은 GPU로 3D 표시). 서명·공증은 미구성이라 처음 실행 시 `xattr -cr "Aerolume Studio.app"`가 필요합니다. 네이티브 CV의 CoreML 경로와 Intel Mac은 미검증(Intel Mac은 WebGPU로 동작).
+- **macOS**: dmg는 GitHub Actions에서 빌드하고 Apple Silicon(arm64)과 Intel(x64) 러너에서 실제로 실행해 서울 데모 계획·안전 판정을 검증했습니다(`deliverables/final/mac-verification/`). Intel 러너는 GPU가 없는 VM이라 WebGL을 만들 수 없습니다(Metal 없음, SwiftShader Vulkan 초기화 실패 — 로그 `gpu-log-excerpt.txt`). 그 경우 3D 자리에 안내 화면이 뜨고 나머지 기능은 동작하는 것까지 확인했습니다. ad-hoc 서명(인증서 없이 유효한 서명, CI에서 `codesign --verify` 통과)이라 첫 실행 때 시스템 설정의 "그래도 열기" 한 번이 필요합니다. Developer ID 인증서가 생기면 `electron-builder.yml`의 `identity`와 `notarize`만 바꾸면 됩니다. 네이티브 CV의 CoreML 경로와 Intel Mac은 미검증(Intel Mac은 WebGPU로 동작).
 - **웹 데모**: 본 제품은 데스크톱 앱이며, 웹 데모는 같은 화면을 브라우저에서 보여 주는 보조 빌드입니다(프로젝트는 브라우저 저장소, 내보내기는 다운로드, 네이티브 GPU 추론 없음).
 - **SaaS**: 팀 서버는 단일 노드·JSON 파일 저장 방식입니다(규모가 커지면 DB로 교체). SSO·감사 로그·과금은 미구현이며, 인터넷 공개 시 HTTPS 리버스 프록시가 필요합니다.
 - `.skyc` 직접 생성은 하지 않습니다(조명 바이트코드 사양 미공개) — CSV zip을 Skybrush Studio에서 임포트하세요.
