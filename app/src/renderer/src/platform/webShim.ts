@@ -61,5 +61,16 @@ export const webApi: AerolumeApi = {
   },
   saveFile: async (opts) => download(opts.defaultName, opts.data),
   openFile: async (opts) => pick(opts.filters?.flatMap((f) => f.extensions) ?? []),
-  reveal: async () => undefined
+  reveal: async () => undefined,
+  // native GPU inference exists only in the desktop app; the CV core falls back to WebGPU / WASM / classic
+  cvNative: {
+    info: async () => ({ available: false, reason: '웹 데모에서는 네이티브 GPU 추론을 지원하지 않습니다' }),
+    ensure: async () => {
+      throw new Error('네이티브 GPU 추론은 데스크톱 앱에서 사용하세요')
+    },
+    run: async () => {
+      throw new Error('네이티브 GPU 추론은 데스크톱 앱에서 사용하세요')
+    },
+    onProgress: () => () => undefined
+  }
 } as unknown as AerolumeApi

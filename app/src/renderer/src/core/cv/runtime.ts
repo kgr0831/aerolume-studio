@@ -4,8 +4,9 @@
 
 import * as transformers from '@huggingface/transformers'
 import type { ShapeTarget } from '../../../../shared/types'
-import { extractLines, illustrationScore, type Lines } from './lines'
+import { composeOutline, illustrationScore, type Lines } from './lines'
 import { MODELS, resolveModel, type ModelKey, type ModelSpec } from './models'
+import { prepareNet, type Feed } from './nets'
 import { alphaMask, cleanMask, flatBackground, resizeNearest, type Img, type Mask } from './raster'
 import { pickSubject, segmentClassic, type Candidate } from './target'
 
@@ -25,14 +26,18 @@ export interface WorkerOpts {
   maxPoints?: number
   threshold?: 'otsu' | 'adaptive'
   /** registry overrides; defaults: subject 'sam' (auto box prompt), prompt 'sam', depth 'depth' */
-  models?: { subject?: ModelKey; depth?: ModelKey; prompt?: ModelKey }
+  models?: { subject?: ModelKey; depth?: ModelKey; prompt?: ModelKey; silhouette?: ModelKey }
   allowNonCommercial?: boolean
   /** line art: 0 = only bold, long strokes .. 1 = every faint/short stroke (default 0.5) */
   lineDetail?: number
 }
 
 /** ShapeTarget meta plus a short Korean, user-facing reason when a model could not be used (else absent). */
-export type CvMeta = ShapeTarget['meta'] & { warning?: string }
+export type CvMeta = ShapeTarget['meta'] & {
+  warning?: string
+  /** where each net ran, e.g. 'animeseg@native:dml#1 mangaline@native:dml#1' (contract `device` has no 'native') */
+  backend?: string
+}
 export interface CapModel {
   key: ModelKey
   id: string
@@ -154,7 +159,7 @@ function instance(s: ModelSpec, device: Device, report: Report): Promise<Instanc
           model: await t.Sam2Model.from_pretrained(s.id, opts as any),
           processor: await t.AutoProcessor.from_pretrained(s.id)
         }
-      if (s.task === 'line-drawing')
+      if (s.task === 'line-drawing' || s.task === 'silhouette')
         throw new Error(`${s.key}: raw ONNX model, not a transformers.js pipeline`)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return { pipe: await t.pipeline(s.task, s.id, opts as any) }
@@ -207,8 +212,10 @@ async function withModel<T>(
 }
 
 export async function isCached(s: ModelSpec): Promise<boolean> {
-  if (s.file)
+  if (s.file) {
+    if ((await nativeInfo()).cached?.includes(s.key)) return true
     return typeof caches !== 'undefined' && !!(await (await caches.open(CACHE)).match(fileUrl(s)))
+  }
   try {
     const t = await tf()
     const g = await gpu()
@@ -349,7 +356,38 @@ async function mlMask(
   return { mask: pick.mask, device, from: pick.from === 'sam' ? 'subject' : 'subject→classic' }
 }
 
-// ---------- learned line drawing (raw ONNX on onnxruntime-web; not a transformers.js architecture) ----------
+// ---------- raw ONNX nets: native (main-process ONNX Runtime) first, then onnxruntime-web in this worker ----------
+
+/** What the main process offers (src/main/cv/native.ts), reached through the worker host (index.ts). */
+export interface NativeInfo {
+  available: boolean
+  /** e.g. 'dml#1' (DirectML adapter 1), 'coreml', 'webgpu', 'cpu' */
+  backend?: string
+  version?: string
+  reason?: string
+  /** model keys already downloaded and verified in userData */
+  cached?: string[]
+}
+export interface NativeBridge {
+  info(): Promise<NativeInfo>
+  ensure(key: string): Promise<void>
+  run(key: string, feeds: Record<string, Feed>): Promise<Record<string, Feed>>
+}
+let bridge: NativeBridge | null = null
+let nativeP: Promise<NativeInfo> | null = null
+const nativeFailed = new Set<string>()
+let activeReport: Report | null = null
+export function setNativeBridge(b: NativeBridge | null): void {
+  bridge = b
+  nativeP = null
+  nativeFailed.clear()
+}
+/** download progress pushed by the main process */
+export const nativeProgress = (key: string, p: number): void => activeReport?.(`download:${key}`, p)
+const nativeInfo = (): Promise<NativeInfo> =>
+  (nativeP ??= bridge
+    ? bridge.info().catch((e): NativeInfo => ({ available: false, reason: message(e) }))
+    : Promise.resolve({ available: false }))
 
 const CACHE = 'aerolume-models'
 const fileUrl = (s: ModelSpec): string => `https://huggingface.co/${s.id}/resolve/main/${s.file}`
@@ -403,46 +441,79 @@ async function modelBytes(s: ModelSpec, report: Report): Promise<Uint8Array> {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const lineSessions = new Map<Device, Promise<any>>()
+const webSessions = new Map<string, Promise<any>>()
 
-/** Informative Drawings: RGB 0..1 [1,3,H,W] (H, W multiples of 8) -> lines [1,1,H,W], 0 = ink .. 1 = paper. */
-async function mlLines(
+export interface NetResult {
+  map: Float32Array
+  /** 'native:dml#1', 'webgpu', 'wasm' */
+  backend: string
+  device: Device
+}
+
+/**
+ * Run a raw-ONNX net on the best backend: native GPU (main process) -> WebGPU -> WASM. `cachedOnly` (auto mode)
+ * refuses to start a download.
+ */
+export async function runNet(
+  key: string,
   img: Img,
-  s: ModelSpec,
-  report: Report
-): Promise<{ map: Float32Array; device: Device }> {
+  report: Report,
+  cachedOnly = false
+): Promise<NetResult> {
+  const s = resolveModel(key)
+  const prep = prepareNet(s.key, img)
+  activeReport = report
+  const ni = await nativeInfo()
+  if (
+    bridge &&
+    ni.available &&
+    !nativeFailed.has(s.key) &&
+    s.native &&
+    (!cachedOnly || ni.cached?.includes(s.key))
+  ) {
+    try {
+      await bridge.ensure(s.key)
+      const out = await bridge.run(s.key, prep.feeds)
+      if (!ni.cached?.includes(s.key)) ni.cached = [...(ni.cached ?? []), s.key]
+      return {
+        map: prep.decode(Object.values(out)[0]),
+        backend: `native:${ni.backend}`,
+        device: 'webgpu'
+      }
+    } catch (e) {
+      console.warn(`[cv] native ${s.key} failed, using the web runtime`, e)
+      if (isNetwork(e)) throw e // the web runtime would download from the same place
+      nativeFailed.add(s.key)
+    }
+  }
+  if (cachedOnly && !(await isCached(s))) throw new Error(`${s.key}: not downloaded`)
   const ort = await ortLib()
   const bytes = await modelBytes(s, report)
-  const { width: w, height: h, data } = img
-  const W = Math.ceil(w / 8) * 8
-  const H = Math.ceil(h / 8) * 8
-  const x = new Float32Array(3 * W * H).fill(1) // pad with paper white
-  for (let y = 0; y < h; y++)
-    for (let xx = 0; xx < w; xx++) {
-      const p = (y * w + xx) * 4
-      const a = data[p + 3] / 255
-      for (let c = 0; c < 3; c++)
-        x[c * W * H + y * W + xx] = (data[p + c] * a + 255 * (1 - a)) / 255
-    }
   let err: unknown = new Error(`${s.key}: no usable device`)
   for (const device of await devicesFor(s)) {
+    const k = `${s.key}@${device}`
     try {
-      let sp = lineSessions.get(device)
+      let sp = webSessions.get(k)
       if (!sp) {
         sp = ort.InferenceSession.create(bytes, {
           executionProviders: [device === 'wasm' ? CPU : 'webgpu']
         })
-        lineSessions.set(device, sp)
+        webSessions.set(k, sp)
       }
       const session = await sp
-      const out = await session.run({ image: new ort.Tensor('float32', x, [1, 3, H, W]) })
-      const lm = out[session.outputNames[0]].data as Float32Array
-      const map = new Float32Array(w * h)
-      for (let y = 0; y < h; y++) map.set(lm.subarray(y * W, y * W + w), y * w)
-      return { map, device }
+      const feeds = Object.fromEntries(
+        Object.entries(prep.feeds).map(([n, f]) => [n, new ort.Tensor('float32', f.data, f.dims)])
+      )
+      const out = await session.run(feeds)
+      const o = out[session.outputNames[0]]
+      return {
+        map: prep.decode({ data: o.data as Float32Array, dims: o.dims as number[] }),
+        backend: device,
+        device
+      }
     } catch (e) {
       err = e
-      lineSessions.delete(device)
+      webSessions.delete(k)
       if (isNetwork(e)) {
         stale = true
         break
@@ -468,6 +539,7 @@ export async function segment(img: Img, o: WorkerOpts, report: Report): Promise<
   const { width: w, height: h } = img
   const models: string[] = []
   const warnings: string[] = []
+  const backends: string[] = []
   let device: ShapeTarget['meta']['device'] = 'classic'
   const subject = resolveModel(o.models?.subject ?? 'sam')
   const prompt = resolveModel(o.models?.prompt ?? 'sam')
@@ -495,24 +567,37 @@ export async function segment(img: Img, o: WorkerOpts, report: Report): Promise<
   const illustration =
     o.pipeline === 'lineart' || o.pipeline === 'auto' ? illustrationScore(img).illustration : false
   if (o.pipeline === 'lineart' || (o.pipeline === 'auto' && illustration)) {
-    let map: Float32Array | null = null
-    source = 'ink' // inked art is traced exactly without a model
-    if (!illustration) {
-      const ls = resolveModel('lines')
-      report('lines', 0)
+    // what an artist would trace: a clean character silhouette + the important interior strokes.
+    // `auto` never starts a download: it uses the models only if they are already on disk.
+    const cachedOnly = o.pipeline === 'auto'
+    const net = async (key: string, role: string): Promise<Float32Array | null> => {
+      report(key, 0)
       try {
-        const r = await mlLines(img, ls, report)
-        map = r.map
-        models.push(ls.id)
+        const r = await runNet(key, img, report, cachedOnly)
+        models.push(resolveModel(key).id)
         device = r.device
-        source = 'lines'
+        backends.push(`${key}@${r.backend}`)
+        return r.map
       } catch (e) {
-        fail('선화 모델', e, '(고전 방식으로 처리)')
-        source = 'edges'
+        if (!(cachedOnly && /not downloaded/.test(message(e))))
+          fail(role, e, '(고전 방식으로 처리)')
+        return null
       }
     }
-    lines = extractLines(img, o.lineDetail ?? 0.5, map)
+    const silKey = o.models?.silhouette ?? 'animeseg'
+    let alpha = await net(silKey, '실루엣 모델')
+    let silSrc: string = silKey
+    if (!alpha) {
+      const m = alphaMask(img) ?? segmentClassic(img, { method: o.threshold })
+      alpha = Float32Array.from(m, (v) => (v ? 1 : 0))
+      silSrc = 'classic'
+    }
+    // inked illustrations: MangaLineExtraction (artist-like structural lines); photos: Informative Drawings
+    const lineKey = illustration ? 'mangaline' : 'lines'
+    const map = await net(lineKey, '선화 모델')
+    lines = composeOutline(img, alpha, map, o.lineDetail ?? 0.5)
     mask = lines.mask
+    source = `${silSrc}+${map ? lineKey : 'ink'}`
   } else {
     const ml = async (s: ModelSpec, role: string, points?: PromptPoint[]): Promise<Mask | null> => {
       report('segment', 0)
@@ -563,6 +648,7 @@ export async function segment(img: Img, o: WorkerOpts, report: Report): Promise<
     device
   }
   if (warnings.length) meta.warning = warnings.join(' · ')
+  if (backends.length) meta.backend = backends.join(' ')
   return { mask, depth, lines, meta }
 }
 
@@ -597,8 +683,12 @@ export async function preload(
   for (const k of keys) {
     const s = resolveModel(k)
     checkLicense(s, { allowNonCommercial })
-    if (s.file) await modelBytes(s, report)
-    else await withModel(s, report, async () => undefined)
+    if (s.file) {
+      activeReport = report
+      const ni = await nativeInfo()
+      if (bridge && ni.available && s.native) await bridge.ensure(s.key)
+      else await modelBytes(s, report)
+    } else await withModel(s, report, async () => undefined)
     done.push(s.id)
   }
   return done

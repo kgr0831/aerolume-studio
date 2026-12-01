@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  composeOutline,
   extractLines,
   illustrationScore,
   lineTarget,
+  marchingSquares,
   resample,
+  smoothClosed,
   tracePolylines,
   zhangSuen
 } from '../../src/renderer/src/core/cv/lines'
+import { prepareNet } from '../../src/renderer/src/core/cv/nets'
 import type { Img } from '../../src/renderer/src/core/cv/raster'
 import { maskBox } from '../../src/renderer/src/core/cv/target'
 import { canvas, fillRect, texture } from './synth'
@@ -274,5 +278,77 @@ describe('line extraction (classical)', () => {
     const { target } = lineTarget(img, extractLines(img, 0.5), { maxPoints: 3000, depth, meta })
     const zs = target.points.map((p) => p.z)
     expect(Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(0.8)
+  })
+})
+
+describe('silhouette outline + interior strokes', () => {
+  it('marching squares: sub-pixel loop on a soft disc, holes become separate loops', () => {
+    const w = 80
+    const h = 80
+    const f = new Float32Array(w * h)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const d = Math.hypot(x - 40, y - 40)
+        f[y * w + x] = Math.min(1, Math.max(0, 25.5 - d)) // soft edge: iso 0.5 at r = 25
+        if (Math.hypot(x - 40, y - 40) < 8) f[y * w + x] = 0 // a hole
+      }
+    const loops = marchingSquares(f, w, h, 0.5)
+    expect(loops).toHaveLength(2)
+    const outer = loops.reduce((a, b) => (b.length > a.length ? b : a))
+    for (const [x, y] of outer) expect(Math.abs(Math.hypot(x - 40, y - 40) - 25)).toBeLessThan(0.15)
+    const smooth = smoothClosed(outer, 1.2)
+    for (const [x, y] of smooth) expect(Math.abs(Math.hypot(x - 40, y - 40) - 25)).toBeLessThan(0.3)
+  })
+
+  it('composeOutline: one closed silhouette loop + interior strokes that never duplicate it', () => {
+    const { img } = drawing()
+    // silhouette = the face disc (r 70) with a soft edge
+    const alpha = new Float32Array(320 * 240)
+    for (let y = 0; y < 240; y++)
+      for (let x = 0; x < 320; x++)
+        alpha[y * 320 + x] = Math.min(1, Math.max(0, 71.5 - Math.hypot(x - 110, y - 120)))
+    const lines = composeOutline(img, alpha, null, 0.5)
+    const outline = lines.polylines.filter((p) => p.kind === 'outline')
+    const inner = lines.polylines.filter((p) => p.kind === 'inner')
+    expect(outline).toHaveLength(1)
+    expect(outline[0].closed).toBe(true)
+    for (const [x, y] of outline[0].pts)
+      expect(Math.abs(Math.hypot(x - 110, y - 120) - 71)).toBeLessThan(1)
+    // eyes + mouth are inside; the Y and the horizontal line are outside the silhouette and dropped
+    expect(inner.length).toBeGreaterThanOrEqual(3)
+    for (const p of inner)
+      for (const [x, y] of p.pts) {
+        const r = Math.hypot(x - 110, y - 120)
+        expect(r).toBeLessThan(71 - 3) // kept away from the outline (no double stroke)
+      }
+    const { target } = lineTarget(img, lines, { maxPoints: 3000, meta })
+    expect(target.points.filter((p) => p.w === 1).length).toBeGreaterThan(100) // outline points first, w = 1
+    expect(target.points[0].w).toBe(1)
+    expect(target.contours[0][0]).toEqual(target.contours[0][target.contours[0].length - 1])
+  })
+
+  it('net pre/post-processing round-trips to the image size', () => {
+    const img = fillRect(canvas(300, 200), 100, 50, 200, 150, [20, 20, 20, 255])
+    for (const key of ['animeseg', 'toonout', 'mangaline', 'lines']) {
+      const prep = prepareNet(key, img)
+      const [feed] = Object.values(prep.feeds)
+      const n = feed.dims.reduce((a, b) => a * b, 1)
+      expect(feed.data.length).toBe(n)
+      // fake an output of the model's spatial size: 1 inside the letterboxed/stretched/padded image area
+      const H = feed.dims[2]
+      const W = feed.dims[3]
+      const out = {
+        data: new Float32Array(H * W).fill(key === 'mangaline' ? 255 : 1),
+        dims: [1, 1, H, W]
+      }
+      const map = prep.decode(out)
+      expect(map).toHaveLength(300 * 200)
+      expect(Math.min(...map)).toBeGreaterThan(0.99)
+    }
+    // animeseg letterbox: the image occupies the centre rows of the 1024 square, black padding around
+    const a = prepareNet('animeseg', img).feeds.img
+    expect(a.dims).toEqual([1, 3, 1024, 1024])
+    expect(a.data[0]).toBe(0)
+    expect(a.data[512 * 1024 + 10]).toBeGreaterThan(0.9) // white canvas pixel inside the letterbox
   })
 })

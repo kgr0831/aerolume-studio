@@ -4,11 +4,12 @@
 // (crossing-number graph tracing) -> uniform arc-length samples. Pure TS (Node-testable).
 
 import type { RGB, ShapeTarget } from '../../../../shared/types'
-import { simplifyOpen, type Pt } from './contour'
+import { signedArea, simplifyOpen, type Pt } from './contour'
 import {
   blur,
   canny,
   cannyGray,
+  cleanMask,
   morph,
   percentile,
   sobel,
@@ -16,7 +17,7 @@ import {
   type Img,
   type Mask
 } from './raster'
-import { maskBox, type Box } from './target'
+import type { Box } from './target'
 
 /** Luma composited over white (transparent PNG line art keeps its lines). */
 export function inkGray(img: Img): Float32Array {
@@ -166,6 +167,8 @@ function neighbours(s: Mask, w: number, h: number, i: number): number[] {
 export interface Polyline {
   pts: Pt[]
   closed: boolean
+  /** 'outline' = silhouette loop (drawn first, w = 1), 'inner' = interior stroke */
+  kind?: 'outline' | 'inner'
 }
 
 /** Skeleton -> polylines between end points / junctions, plus closed loops. Pixel centres in px. */
@@ -333,7 +336,13 @@ export interface Lines {
  * high also keeps faint/short ones (hair strands, folds, eyelashes).
  * `lineMap` (optional): a learned line drawing, 0 = ink .. 1 = paper, same size; replaces the top-hat ink map.
  */
-export function extractLines(img: Img, detail = 0.5, lineMap?: Float32Array | null): Lines {
+export function extractLines(
+  img: Img,
+  detail = 0.5,
+  lineMap?: Float32Array | null,
+  /** only keep strokes inside this mask (interior lines of a silhouette) */
+  region?: Mask | null
+): Lines {
   const { width: w, height: h } = img
   const d = Math.min(1, Math.max(0, detail))
   const scale = Math.max(w, h) / 1024
@@ -375,6 +384,12 @@ export function extractLines(img: Img, detail = 0.5, lineMap?: Float32Array | nu
         }
     }
   }
+  if (region)
+    for (let i = 0; i < band.length; i++)
+      if (!region[i]) {
+        band[i] = 0
+        resp[i] = 0
+      }
   const minLen = Math.max(3, (40 - 34 * d) * scale)
   let skeleton = zhangSuen(band, w, h)
   skeleton = prune(skeleton, w, h, Math.max(2, (14 - 10 * d) * scale))
@@ -423,7 +438,7 @@ export function lineTarget(
   const total = lines.polylines.reduce((s, p) => s + polyLength(p.pts, p.closed), 0)
   const step = o.spacing ?? Math.max(1.5, total / max)
   const box = o.box ??
-    maskBox(lines.skeleton, w, h) ?? { cx: w / 2, cy: h / 2, size: Math.max(w, h) }
+    polylineBox(lines.polylines) ?? { cx: w / 2, cy: h / 2, size: Math.max(w, h) }
   let lo = 0,
     hi = 0
   if (o.depth) {
@@ -435,15 +450,17 @@ export function lineTarget(
   }
   const points: ShapeTarget['points'] = []
   const px: number[] = []
+  // silhouette loops first, then interior strokes, each longest first
+  const rank = (p: Polyline): number => (p.kind === 'outline' ? 0 : 1)
   const polys = [...lines.polylines].sort(
-    (a, b) => polyLength(b.pts, b.closed) - polyLength(a.pts, a.closed)
+    (a, b) => rank(a) - rank(b) || polyLength(b.pts, b.closed) - polyLength(a.pts, a.closed)
   )
   let s = step
   for (let iter = 0; iter < 20; iter++) {
     points.length = 0
     px.length = 0
     for (const pl of polys)
-      for (const [x, y] of resample(pl.pts, s, pl.closed)) {
+      for (const [x, y] of resample(pl.pts, s, pl.closed).slice(0, pl.closed ? -1 : undefined)) {
         const xi = Math.min(w - 1, Math.max(0, Math.round(x)))
         const yi = Math.min(h - 1, Math.max(0, Math.round(y)))
         const p = yi * w + xi
@@ -454,8 +471,12 @@ export function lineTarget(
             o.depth && hi - lo > 1e-6
               ? Math.min(1, Math.max(0, (o.depth[p] - lo) / (hi - lo))) - 0.5
               : 0,
-          color: sideColor(data, w, h, xi, yi),
-          w: 0.4 + 0.6 * lines.strength[p]
+          color: lift(
+            pl.kind === 'outline'
+              ? insideColor(data, lines.mask, w, h, xi, yi)
+              : sideColor(data, w, h, xi, yi)
+          ),
+          w: pl.kind === 'outline' ? 1 : 0.4 + 0.5 * lines.strength[p]
         })
         px.push(x, y)
       }
@@ -497,4 +518,219 @@ function sideColor(
       }
     }
   return best < 40 ? [1, 1, 1] : c
+}
+
+/** Lightest pixel of the silhouette within 5 px: the fill just inside the outline. */
+function insideColor(
+  data: Uint8ClampedArray | Uint8Array,
+  mask: Mask,
+  w: number,
+  h: number,
+  x: number,
+  y: number
+): RGB {
+  let best = -1
+  let c: RGB = [1, 1, 1]
+  for (let dy = -5; dy <= 5; dy++)
+    for (let dx = -5; dx <= 5; dx++) {
+      const xx = x + dx,
+        yy = y + dy
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h || !mask[yy * w + xx]) continue
+      const p = (yy * w + xx) * 4
+      const l = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]
+      if (l > best) {
+        best = l
+        c = [data[p] / 255, data[p + 1] / 255, data[p + 2] / 255]
+      }
+    }
+  return c
+}
+
+/** Drones emit light: keep the hue but never darker than 55 % (a navy jacket outline stays visible). */
+function lift(c: RGB): RGB {
+  const m = Math.max(c[0], c[1], c[2])
+  if (m >= 0.55) return c
+  const k = 0.55 / Math.max(m, 0.05)
+  return c.map((v) => Math.min(1, v * k)) as RGB
+}
+
+// ---------- silhouette outline (sub-pixel) + interior strokes ----------
+
+/**
+ * Iso-contours of a scalar field as closed, sub-pixel loops (marching squares with linear edge interpolation;
+ * saddles resolved by the cell mean). Outside the image counts as 0, so every loop closes.
+ */
+export function marchingSquares(f: Float32Array, w: number, h: number, iso = 0.5): Pt[][] {
+  const v = (x: number, y: number): number =>
+    x < 0 || y < 0 || x >= w || y >= h ? 0 : f[y * w + x]
+  const W = w + 2
+  const pos = new Map<number, Pt>()
+  const adj = new Map<number, number[]>()
+  const pt = (id: number, ax: number, ay: number, bx: number, by: number): number => {
+    if (!pos.has(id)) {
+      const va = v(ax, ay)
+      const t = (iso - va) / (v(bx, by) - va)
+      pos.set(id, [ax + (bx - ax) * t, ay + (by - ay) * t])
+    }
+    return id
+  }
+  const link = (a: number, b: number): void => {
+    for (const [p, q] of [
+      [a, b],
+      [b, a]
+    ]) {
+      const l = adj.get(p)
+      if (l) l.push(q)
+      else adj.set(p, [q])
+    }
+  }
+  for (let y = -1; y < h; y++)
+    for (let x = -1; x < w; x++) {
+      const a = v(x, y) >= iso,
+        b = v(x + 1, y) >= iso,
+        c = v(x + 1, y + 1) >= iso,
+        d = v(x, y + 1) >= iso
+      const code = (a ? 8 : 0) | (b ? 4 : 0) | (c ? 2 : 0) | (d ? 1 : 0)
+      if (code === 0 || code === 15) continue
+      const e = 2 * ((y + 1) * W + (x + 1))
+      const top = (): number => pt(e, x, y, x + 1, y)
+      const left = (): number => pt(e + 1, x, y, x, y + 1)
+      const bottom = (): number => pt(e + 2 * W, x, y + 1, x + 1, y + 1)
+      const right = (): number => pt(e + 3, x + 1, y, x + 1, y + 1)
+      const centre = (v(x, y) + v(x + 1, y) + v(x + 1, y + 1) + v(x, y + 1)) / 4 >= iso
+      switch (code) {
+        case 1:
+        case 14:
+          link(left(), bottom())
+          break
+        case 2:
+        case 13:
+          link(bottom(), right())
+          break
+        case 3:
+        case 12:
+          link(left(), right())
+          break
+        case 4:
+        case 11:
+          link(top(), right())
+          break
+        case 6:
+        case 9:
+          link(top(), bottom())
+          break
+        case 7:
+        case 8:
+          link(left(), top())
+          break
+        case 5: // saddle: top-right + bottom-left inside
+          link(centre ? left() : top(), centre ? top() : right())
+          link(centre ? bottom() : left(), centre ? right() : bottom())
+          break
+        case 10: // saddle: top-left + bottom-right inside
+          link(centre ? top() : left(), centre ? right() : top())
+          link(centre ? left() : bottom(), centre ? bottom() : right())
+          break
+      }
+    }
+  const seen = new Set<number>()
+  const loops: Pt[][] = []
+  for (const start of adj.keys()) {
+    if (seen.has(start)) continue
+    const loop: Pt[] = []
+    let prev = -1
+    let cur = start
+    while (!seen.has(cur)) {
+      seen.add(cur)
+      loop.push(pos.get(cur)!)
+      const nb = adj.get(cur)!
+      const nxt = nb[0] !== prev ? nb[0] : nb[1]
+      prev = cur
+      cur = nxt
+    }
+    if (loop.length > 2) loops.push(loop)
+  }
+  return loops
+}
+
+/** Resample a closed loop at ~1 px and smooth it with a circular Gaussian (sigma in px): no pixel staircase. */
+export function smoothClosed(loop: Pt[], sigma = 1.2): Pt[] {
+  const p = resample(loop, 1, true)
+  if (p.length > 2) {
+    const a = p[0],
+      b = p[p.length - 1]
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5) p.pop()
+  }
+  const n = p.length
+  if (n < 8 || sigma <= 0) return p
+  const r = Math.ceil(sigma * 2.5)
+  const k = Array.from({ length: 2 * r + 1 }, (_, i) =>
+    Math.exp(-((i - r) ** 2) / (2 * sigma * sigma))
+  )
+  const ks = k.reduce((s, v) => s + v, 0)
+  return p.map((_, i) => {
+    let x = 0,
+      y = 0
+    for (let j = -r; j <= r; j++) {
+      const q = p[(i + j + n) % n]
+      x += q[0] * k[j + r]
+      y += q[1] * k[j + r]
+    }
+    return [x / ks, y / ks] as Pt
+  })
+}
+
+/**
+ * What an artist traces: the character's silhouette (sub-pixel, smoothed, holes kept) as closed 'outline' loops,
+ * plus the interior strokes (line map or ink) inside it and kept away from its edge so nothing is drawn twice.
+ * `alpha`: silhouette 0..1 at image size (a matting/segmentation output, or a binary classic mask).
+ */
+export function composeOutline(
+  img: Img,
+  alpha: Float32Array,
+  lineMap: Float32Array | null,
+  detail = 0.5
+): Lines {
+  const { width: w, height: h } = img
+  const raw = new Uint8Array(w * h)
+  for (let i = 0; i < raw.length; i++) raw[i] = alpha[i] >= 0.5 ? 255 : 0
+  const mask = cleanMask(raw, w, h, { radius: 1 })
+  // soft field restricted to the kept parts, lightly blurred so binary masks also yield smooth sub-pixel edges
+  const keep = morph(mask, w, h, 2, 'dilate')
+  const field = blur(
+    Float32Array.from(alpha, (a, i) => (keep[i] ? Math.min(1, Math.max(0, a)) : 0)),
+    w,
+    h,
+    0.8
+  )
+  const minArea = Math.max(25, w * h * 0.0002)
+  const loops = marchingSquares(field, w, h, 0.5)
+    .filter((l) => Math.abs(signedArea(l)) >= minArea)
+    .map((l): Polyline => ({ pts: smoothClosed(l, 1.2), closed: true, kind: 'outline' }))
+  const region = morph(mask, w, h, strokeRadius(w, h) + 2, 'erode')
+  const inner = extractLines(img, detail, lineMap, region)
+  for (const p of inner.polylines) p.kind = 'inner'
+  return {
+    mask,
+    skeleton: inner.skeleton,
+    polylines: [...loops, ...inner.polylines],
+    strength: inner.strength
+  }
+}
+
+/** Bounding box of all polylines as a normalisation frame. */
+export function polylineBox(polylines: Polyline[]): Box | null {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity
+  for (const pl of polylines)
+    for (const [x, y] of pl.pts) {
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+    }
+  if (x1 < x0) return null
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, size: Math.max(x1 - x0, y1 - y0, 1) }
 }

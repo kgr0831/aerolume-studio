@@ -71,7 +71,7 @@
   /* ---------- Color · semantic ---------- */
   --color-bg-app: var(--color-ink-900); /* titlebar, rail, statusbar */
   --color-bg-viewport: var(--color-ink-950); /* 3D viewport clear color */
-  --color-bg-canvas: #050810; /* CV image canvas */
+  --color-bg-canvas: #0a0a0a; /* CV image canvas */
 
   --color-surface-panel: var(--color-ink-850); /* side panels, inspector */
   --color-surface-raised: var(--color-ink-800); /* cards, inputs */

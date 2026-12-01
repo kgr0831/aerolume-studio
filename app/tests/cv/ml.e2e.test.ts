@@ -119,7 +119,7 @@ describe.skipIf(!process.env.CV_E2E)('CV models (real download + inference)', ()
     )
   })
 
-  it('lineart on a photo: Informative Drawings line map -> stroke polylines (no fill)', async () => {
+  it('lineart on a photo (web runtime): anime-seg silhouette + Informative Drawings strokes, no fill', async () => {
     const img = await load(`${DOCS}portrait-of-woman_small.jpg`)
     const s = await segment(img, { pipeline: 'lineart', lineDetail: 0.5 }, noop)
     const { target } = lineTarget(img, s.lines!, { maxPoints: 5000, meta: s.meta })
@@ -130,8 +130,9 @@ describe.skipIf(!process.env.CV_E2E)('CV models (real download + inference)', ()
       `polylines=${s.lines!.polylines.length}`,
       `points=${target.points.length}`
     )
-    expect(s.meta.pipeline).toBe('lineart:lines')
-    expect(s.meta.models).toEqual(['ipsilondev/informative-drawings-onnx'])
+    expect(s.meta.pipeline).toBe('lineart:animeseg+lines')
+    expect(s.meta.models).toEqual(['skytnt/anime-seg', 'ipsilondev/informative-drawings-onnx'])
+    expect(s.lines!.polylines.filter((p) => p.kind === 'outline').length).toBeGreaterThan(0)
     expect(s.meta.warning).toBeUndefined()
     expect(s.lines!.polylines.length).toBeGreaterThan(20)
     expect(target.points.length).toBeGreaterThan(1000)

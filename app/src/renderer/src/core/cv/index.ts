@@ -83,8 +83,13 @@ function getWorker(): Worker {
   if (worker) return worker
   const w = new Worker(new URL('./cv.worker.ts', import.meta.url), { type: 'module' })
   let retire = false
+  const unsubscribe = native?.onProgress((key, progress) =>
+    w.postMessage({ type: 'nativeProgress', key, progress })
+  )
+  w.addEventListener('error', () => unsubscribe?.())
   w.onmessage = (e: MessageEvent): void => {
     const m = e.data
+    if (m.type === 'native') return relayNative(w, m)
     const p = pending.get(m.id)
     if (!p) return
     if (m.type === 'progress') return p.onProgress?.(m.progress)
@@ -104,6 +109,39 @@ function getWorker(): Worker {
     if (worker === w) worker = null
   }
   return (worker = w)
+}
+
+// ---------- native GPU relay (desktop app only; the web demo's shim reports it unavailable) ----------
+
+type NativeApi = {
+  info(): Promise<unknown>
+  ensure(key: string): Promise<void>
+  run(key: string, feeds: unknown): Promise<Record<string, { data: Float32Array; dims: number[] }>>
+  onProgress(cb: (key: string, progress: number) => void): () => void
+}
+const native: NativeApi | undefined = (globalThis as { api?: { cvNative?: NativeApi } }).api
+  ?.cvNative
+
+function relayNative(
+  w: Worker,
+  m: { nid: number; call: 'info' | 'ensure' | 'run'; args: unknown[] }
+): void {
+  const reply = (r: { result?: unknown; error?: string }, transfer: Transferable[] = []): void =>
+    w.postMessage({ type: 'nativeReply', nid: m.nid, ...r }, transfer)
+  if (!native) return reply({ result: { available: false, reason: 'no native bridge' } })
+  const fn = native[m.call] as (...a: unknown[]) => Promise<unknown>
+  fn(...m.args).then(
+    (result) => {
+      const buffers =
+        m.call === 'run'
+          ? Object.values(result as Record<string, { data: Float32Array }>).map(
+              (f) => f.data.buffer as ArrayBuffer
+            )
+          : []
+      reply({ result }, buffers)
+    },
+    (e) => reply({ error: e instanceof Error ? e.message : String(e) })
+  )
 }
 
 const abortError = (): DOMException => new DOMException('CV analysis aborted', 'AbortError')

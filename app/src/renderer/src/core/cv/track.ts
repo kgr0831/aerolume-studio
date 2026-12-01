@@ -5,7 +5,7 @@
 
 import type { ShapeSequence, ShapeTarget } from '../../../../shared/types'
 import { blur, toGray, type Img, type Mask } from './raster'
-import { lineTarget, type Lines } from './lines'
+import { lineTarget, polylineBox, type Lines } from './lines'
 import { maskBox, sampleTarget, unionBox, type Sampled } from './target'
 
 export interface Level {
@@ -291,9 +291,15 @@ export function buildSequence(
     o.smooth === false || strokes
       ? frames.map((f) => f.mask)
       : temporalMajority(frames.map((f) => f.mask))
-  const shapes = frames.map((f, i) => f.lines?.skeleton ?? masks[i])
-  const box = unionBox(shapes.map((m) => maskBox(m, w, h)))
-  const areas = shapes.map((m) => m.reduce((s, v) => s + (v ? 1 : 0), 0))
+  const box = unionBox(
+    frames.map((f, i) => (f.lines ? polylineBox(f.lines.polylines) : maskBox(masks[i], w, h)))
+  )
+  // biggest frame decides the shared spacing: stroke length for line art, area otherwise
+  const areas = frames.map((f, i) =>
+    f.lines
+      ? f.lines.polylines.reduce((s, p) => s + p.pts.length, 0)
+      : masks[i].reduce((s, v) => s + (v ? 1 : 0), 0)
+  )
   const big = areas.indexOf(Math.max(...areas))
   const sample = (i: number, spacing?: number): Sampled => {
     const f = frames[i]

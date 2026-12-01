@@ -1,9 +1,11 @@
-// Model registry (pure data, safe to import on the main thread). Ids/sizes/licenses verified on huggingface.co
-// 2026-12-01; device support measured in Electron 44 (see docs/research/CV_FRONTIER_RESEARCH.md §5).
+// Model registry (pure data: imported by the renderer AND by the main process's native runner, which only downloads
+// what is listed here). Ids/sizes/licences/SHA-256 verified on huggingface.co 2026-12-01; device support and latency
+// measured on an RTX 5060 Laptop (see docs/research/CV_FRONTIER_RESEARCH.md §5).
 
-export type ModelKey = 'sam' | 'depth' | 'lines' | 'birefnet' | 'depth-hq-nc'
+export type ModelKey =
+  'sam' | 'depth' | 'lines' | 'animeseg' | 'mangaline' | 'toonout' | 'birefnet' | 'depth-hq-nc'
 export type ModelTask =
-  'background-removal' | 'depth-estimation' | 'mask-generation' | 'line-drawing'
+  'background-removal' | 'depth-estimation' | 'mask-generation' | 'line-drawing' | 'silhouette'
 
 export interface ModelSpec {
   key: ModelKey
@@ -19,6 +21,8 @@ export interface ModelSpec {
   file?: string
   /** SHA-256 of `file`, checked after download */
   sha256?: string
+  /** raw-file models: also runnable by the native (main-process ONNX Runtime) path */
+  native?: boolean
   note?: string
 }
 
@@ -54,7 +58,51 @@ export const MODELS: Record<ModelKey, ModelSpec> = {
     dtype: { webgpu: 'fp16', wasm: 'fp16' },
     sizeMB: { webgpu: 8.6, wasm: 8.6 },
     file: 'contour.onnx',
-    sha256: 'df4e518f3a958d2eba69cbc4e1fea63d3b0feb57f6aa4f8315a7575efcbc5e11'
+    sha256: 'df4e518f3a958d2eba69cbc4e1fea63d3b0feb57f6aa4f8315a7575efcbc5e11',
+    native: true
+  },
+  // anime-segmentation (SkyTNT; ISNet trained on anime characters; Apache-2.0): the character silhouette for line
+  // art. RTX 5060: 32 ms native DirectML, 131 ms browser WebGPU, 1.1 GB VRAM.
+  animeseg: {
+    key: 'animeseg',
+    id: 'skytnt/anime-seg',
+    task: 'silhouette',
+    license: 'Apache-2.0',
+    commercial: true,
+    dtype: { webgpu: 'fp32', wasm: 'fp32' },
+    sizeMB: { webgpu: 176, wasm: 176 },
+    file: 'isnetis.onnx',
+    sha256: 'f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99',
+    native: true
+  },
+  // MangaLineExtraction (ljsabc; MIT): an artist-like trace of a drawing's structural lines (outline, hair strands,
+  // eyes, folds) with fills/screentones removed. RTX 5060: 166 ms native DirectML, 0.9 s browser WebGPU.
+  mangaline: {
+    key: 'mangaline',
+    id: 'hironow/MangaLineExtraction-ONNX',
+    task: 'line-drawing',
+    license: 'MIT',
+    commercial: true,
+    dtype: { webgpu: 'fp16', wasm: 'fp16' },
+    sizeMB: { webgpu: 86, wasm: 86 },
+    file: 'line-fp16.onnx',
+    sha256: 'ef72b54c9660a94f9f348821b7c47f067ac0f7a43862e2111d9e261387f3d050',
+    native: true
+  },
+  // ToonOut (BiRefNet fine-tuned on anime, Muratori & Seytre 2025; MIT): sharpest anime silhouettes, but native only
+  // (BiRefNet does not fit WebGPU's shader limits) and ~7.6 GB VRAM on DirectML. Opt-in: models: { silhouette: 'toonout' }.
+  toonout: {
+    key: 'toonout',
+    id: 'sprited/birefnet-toonout-onnx',
+    task: 'silhouette',
+    license: 'MIT',
+    commercial: true,
+    dtype: { webgpu: null, wasm: null },
+    sizeMB: { webgpu: 492, wasm: 492 },
+    file: 'birefnet-toonout-fp16.onnx',
+    sha256: '213a8a98ee426ef8f02d247eb5a5a9889359e37c2e1e7e31e282d61034d08a83',
+    native: true,
+    note: '네이티브(DirectML) 전용 · VRAM 약 7.6 GB'
   },
   // BiRefNet-lite (dichotomous segmentation). Opt-in: models: { subject: 'birefnet' }.
   birefnet: {

@@ -4,6 +4,7 @@ import { userInfo } from 'os'
 import { promises as fs } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import './cvNative' // native GPU inference for the CV core (ONNX Runtime: DirectML / CoreML)
 
 const isMac = process.platform === 'darwin'
 // laptops default to the iGPU; CV inference (WebGPU) + bloom rendering are ~4× faster on the discrete GPU

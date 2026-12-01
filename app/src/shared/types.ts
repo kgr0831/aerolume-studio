@@ -18,7 +18,7 @@ export interface ShapeTarget {
    * color sampled from source, w = saliency/importance weight in [0,1].
    */
   points: Array<{ x: number; y: number; z: number; color: RGB; w: number }>
-  meta: { pipeline: string; models: string[]; ms: number; device: 'webgpu' | 'wasm' | 'classic' }
+  meta: { pipeline: string; models: string[]; ms: number; device: 'native' | 'webgpu' | 'wasm' | 'classic' }
 }
 
 /** Video / multi-keyframe input → time-indexed targets with optional point correspondences. */

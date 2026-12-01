@@ -4,6 +4,7 @@ copyright: Copyright © 2026 Aerolume
 directories:
   buildResources: build
 files:
+  - '**/*'
   - '!**/.vscode/*'
   - '!src/*'
   - '!tests/*'
@@ -15,8 +16,13 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  # ONNX Runtime for Node: ship only this platform/arch's native binaries (the package carries all of them)
+  - '!node_modules/onnxruntime-node/bin/**'
+  - 'node_modules/onnxruntime-node/bin/napi-v*/${platform}/${arch}/**'
 asarUnpack:
   - resources/**
+  # ONNX Runtime for Node (native CV inference): the .node binding loads onnxruntime.dll / DirectML.dll next to it
+  - node_modules/onnxruntime-node/bin/**
 win:
   executableName: AerolumeStudio
   target:

@@ -64,7 +64,7 @@ export function Create(): React.JSX.Element {
     run(s, { pipeline })
   }
 
-  const isLines = (t: ShapeTarget): boolean => /:(ink|lines|edges)/.test(t.meta.pipeline)
+  const isLines = (t: ShapeTarget): boolean => /lineart|ink|mangaline|informative|:lines|edges/.test(t.meta.pipeline)
   const accept = (): void => {
     if (!result) return
     // strokes stay in the drawing plane: depth would scatter the lines
@@ -240,7 +240,7 @@ export function Create(): React.JSX.Element {
           {result ? (
             <div className="space-y-2 text-[12px]">
               <Row k="파이프라인" v={result.meta.pipeline} />
-              <Row k="장치" v={<Badge tone={result.meta.device === 'webgpu' ? 'ai' : 'neutral'}>{result.meta.device}</Badge>} />
+              <Row k="장치" v={<Badge tone={result.meta.device === 'classic' ? 'neutral' : 'safe'}>{(result.meta as { backend?: string }).backend ?? result.meta.device}</Badge>} />
               <Row k="모델" v={result.meta.models.join(', ') || '없음'} />
               <Row k="소요" v={`${result.meta.ms.toFixed(0)} ms`} />
               <Row k="후보점" v={result.points.length.toLocaleString()} />
@@ -351,7 +351,7 @@ function AnalysisView({ source, result, view, busy, points, onClick }: { source:
     c.width = result.width
     c.height = result.height
     g.clearRect(0, 0, c.width, c.height)
-    const strokes = /:(ink|lines|edges)/.test(result.meta.pipeline)
+    const strokes = /lineart|ink|mangaline|informative|:lines|edges/.test(result.meta.pipeline)
     if (view === 'overlay' && strokes) {
       // line art: draw the traced strokes themselves (open polylines) over the image
       g.strokeStyle = '#e9fcc8'

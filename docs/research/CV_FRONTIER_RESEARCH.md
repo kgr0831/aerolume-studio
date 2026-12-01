@@ -7,6 +7,7 @@
 ## 0. 요약
 
 - **기본 앱 내 스택(실측 검증 완료)**: SAM 2.1 Hiera-Tiny(Apache-2.0) — 클릭 분할 + **자동 박스 프롬프트로 피사체 분할** · Depth Anything V2 Small(Apache-2.0, 단안 깊이) · 고전 피라미드 Lucas–Kanade(영상 대응) · 고전 파이프라인(Otsu/적응 임계값·모폴로지·연결요소·Suzuki–Abe·Douglas–Peucker, 모델 없음).
+- **외곽선 품질 + 네이티브 GPU(2026-12 2차)**: 라인아트 = **anime-seg 실루엣(Apache-2.0) → 서브픽셀 외곽 루프** + **MangaLineExtraction(MIT) 내부 선**(사진은 Informative Drawings). 메인 프로세스의 **ONNX Runtime for Node + DirectML**로 RTX 5060에서 실행(브라우저 WebGPU 대비 약 3배, 추론만 4–8배), 없으면 같은 모델을 WebGPU/WASM, 그다음 고전. 자세히 §8.
 - **선 따기(라인아트, 2026-12 추가)**: 사용자가 원하는 것은 분할이 아니라 *그림의 선을 드론이 그리는 것*. 잉크 선이 있는 일러스트(애니·만화·로고)는 **모델 없이** 블랙 톱햇(어두운 가는 구조) + 잉크가 어두운 면과 붙은 경계 → 히스테리시스 → Zhang–Suen 세선화 → 가지 제거 → 교차수(crossing number) 그래프 추적으로 **열린/닫힌 폴리라인**을 얻고 호 길이 등간격으로 샘플한다(채움 점 없음). 사진은 학습형 **Informative Drawings `contour`**(MIT, 8.6 MB)로 선화를 만든 뒤 같은 후처리. `auto`는 일러스트(팔레트 집중 + 평탄 + 잉크 비율)를 감지하면 라인아트로 간다.
 - **"sam unavailable: Failed t…" 원인(재현됨)**: transformers.js가 ORT 런타임(wasm+glue)을 **cdn.jsdelivr.net**에서 받도록 설정한다. 그 요청이 실패하면 SAM·깊이 등 *모든* 모델이 함께 실패했고, 네트워크 오류를 장치 고장으로 오인해 WebGPU/WASM을 모두 "broken" 처리 → 같은 분석에서 깊이도 시도조차 안 됨(= "평면"). 수정: 프로덕션 번들에 이미 들어 있는 ORT wasm 사용(CDN 요청 0건 확인), 네트워크 오류는 장치 탓으로 돌리지 않음, 원문 오류 대신 짧은 한국어 사유 `meta.warning`.
 - **원래 1순위였던 DIS 모델(BiRefNet-lite, BEN2)은 지금 앱 안에서 못 돈다**: ORT-web 1.31(WebGPU EP)이 셰이더당 스토리지 버퍼 17개를 요구하는데 Dawn 한도가 16개(내장·외장 GPU 모두), WASM에서는 1024² 활성값이 wasm32 4 GB 힙을 넘는다(`std::bad_alloc`). 레지스트리에 옵트인(`models: { subject: 'birefnet' }`)으로만 남기고, 네이티브 ONNX Runtime 사이드카를 로드맵에 올렸다.
@@ -154,6 +155,47 @@
 | v2.2 | SAM 3/3.1 개념 프롬프트("사람", "로고 글자") | 로컬 Python 사이드카 또는 서버(SAM License 준수, 게이트 승인 필요) | 텍스트 개념 분할은 transformers.js 미지원, 인코더 ~1 GB |
 | v2.2 | 장소 복원: 사진 수십 장 → AnySplat(MIT) 또는 VGGT-Commercial/MapAnything 포즈 → Splatfacto-W 정제 → `.spz` | 서버 GPU 배치 작업(오프라인 도구) | 1B급 모델·3DGS 최적화는 8 GB 노트북 GPU로 비현실적 |
 | 보류 | CoTracker3, MASt3R, RMBG-2.0, DA2 Base/Large | 연구용만 | 비상업 라이선스 |
+
+## 8. 외곽선 품질 + 네이티브 GPU 경로 (2026-12 추가, RTX 5060 Laptop 실측)
+
+### 8.1 왜 바꿨나
+사용자 요구 "외곽선 잘 따기" = **캐릭터의 깨끗하고 연속된 실루엣 외곽선 + 화가가 따는 내부 선(얼굴·눈·머리결·옷 주름)**. 잉크 추적만으로는 (1) 흰 머리 ↔ 밝은 회색 배경처럼 대비가 낮은 실루엣이 끊기고 (2) 선이 조각난다. 그래서 **실루엣 모델 + 선화 모델 + 합성**으로 재구성했다.
+
+### 8.2 후보 비교 (모두 HF API로 파일·라이선스·SHA-256 확인, RTX 5060에서 1024² 실측)
+
+| 역할 | 모델 | 라이선스 | 크기 | 네이티브 DirectML (RTX) | 브라우저 WebGPU (RTX) | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 실루엣 | [skytnt/anime-seg](https://huggingface.co/skytnt/anime-seg) `isnetis.onnx` (ISNet, 애니 캐릭터 학습) | Apache-2.0 | 176 MB | **32 ms**, VRAM 1.1 GB | 131 ms | **채택(기본)** — 흰 머리/회색 배경, 토끼 귀, 가방까지 정확 |
+| 실루엣 | ToonOut ([arXiv 2509.06839](https://arxiv.org/abs/2509.06839), BiRefNet 애니 미세조정) [`sprited/birefnet-toonout-onnx`](https://huggingface.co/sprited/birefnet-toonout-onnx) | MIT | 492 MB fp16 | 381–590 ms, **VRAM ~7.6 GB** | — (BiRefNet은 WebGPU 셰이더 한도 초과) | 옵트인(`models.silhouette: 'toonout'`) — 사진 머리카락이 더 날카로움 |
+| 실루엣 | [wonfy/BiRefNet_lite-ONNX-webgpu](https://huggingface.co/wonfy/BiRefNet_lite-ONNX-webgpu) (그래프 재작성: 셰이더당 버퍼 ≤ 7) | MIT | 123 MB | ✗ DirectML 커널 오류 | 네이티브 WebGPU 697 ms | 미채택(anime-seg가 빠르고 정확) |
+| 실루엣 | BiRefNet_lite 원본 (onnx-community) | MIT | 115 MB | 3.3 s, VRAM 7.3 GB | ✗ | 탈락 |
+| 선화 | [MangaLineExtraction](https://huggingface.co/hironow/MangaLineExtraction-ONNX) (ljsabc) | MIT | 86 MB fp16 | **166 ms** | 903 ms | **채택(일러스트)** — 화가가 딴 듯한 구조선, 채색·톤 제거 |
+| 선화 | Informative Drawings `contour` | MIT | 8.6 MB | **50 ms** | 412 ms | **채택(사진)** |
+| 선화 | ControlNet `lineart_anime`, Anime2Sketch | 기타/MIT | — | ONNX 배포본 없음(.pth) | — | 변환 필요 → 로드맵 |
+| 엣지 | [MuGE](https://openaccess.thecvf.com/content/CVPR2024/html/Zhou_MuGE_Multiple_Granularity_Edge_Detection_CVPR_2024_paper.html) (CVPR 2024), DiffusionEdge (AAAI 2024) | 리포 라이선스 미확인 | — | ONNX 없음, DiffusionEdge는 다단계 확산 | — | 엣지(경계) 검출기이지 선화가 아님 → 미채택 |
+
+### 8.3 합성 알고리즘 (`lines.ts` `composeOutline`)
+1. 실루엣 알파(0..1) → 정리(작은 조각 제거, 구멍 유지) → **마칭 스퀘어로 서브픽셀 등치선(iso 0.5)** → 1 px 재표본 + 원형 가우시안 평활(σ 1.2 px) → 닫힌 `outline` 루프(점 w = 1, 색 = 바로 안쪽 채색).
+2. 선화 맵(MangaLine/contour, 모델이 없으면 잉크 추적) → **실루엣 내부, 외곽에서 (획 반경+2) px 안쪽으로만** 히스테리시스 → 세선화 → 그래프 추적 → `inner` 획(w = 0.4–0.9, 색 = 획이 감싸는 면). 외곽선과 같은 선을 두 번 그리지 않는다.
+3. 정렬: 외곽 루프 먼저, 이후 내부 획(각각 긴 것부터), 호 길이 등간격 재표본. 드론은 빛을 내므로 색 밝기 하한 55 %.
+
+### 8.4 네이티브 GPU 경로
+- **ONNX Runtime for Node 1.30.0**(transformers.js가 고정한 버전과 동일 → 한 벌만 설치): Windows x64 빌드에 `DirectML.dll`·`dxcompiler.dll` 포함, `listSupportedBackends()` = `cpu`, `dml`, `webgpu`(네이티브 Dawn). **CUDA EP는 npm Windows 빌드에 없음**(Linux x64 전용) → sm_120 CUDA는 미사용.
+- DirectML은 `deviceId`만 받고 `performance_preference`/`device_filter`를 무시(실측) → 옵티머스 노트북에서 0번 = 내장 GPU. 그래서 **첫 실행 시 어댑터별 1회 측정 후 가장 빠른 것을 `userData/models/native.json`에 기억**(실측: 0번 506 ms vs 1번 33 ms).
+- 순서: Windows `dml#N` → 네이티브 `webgpu` → `cpu` / macOS `coreml` → `webgpu` → `cpu`. 실행 중 실패하면 그 모델만 다음 공급자로 재시도(예: BiRefNet-webgpu는 DML 실패 → WebGPU).
+- 모델은 **번들하지 않고** 첫 사용 시 `userData/models/<key>/`로 내려받아 SHA-256 검증 후 rename. 렌더러는 레지스트리 키만 보낼 수 있다(URL·해시는 메인이 보유).
+- 렌더러 CV 워커 → 페이지(`index.ts`) → preload `api.cvNative` → IPC → 메인 순으로 텐서를 전달(Transferable). 네이티브가 없으면(웹 데모·macOS Intel 등) 같은 모델을 onnxruntime-web(WebGPU→WASM)으로, 그것도 없으면 고전 경로.
+
+### 8.5 실측 (RTX 5060 Laptop, 라인아트 전체 파이프라인: 실루엣 + 선화 + 합성 + 샘플링, warm)
+
+| 이미지 | 네이티브 DirectML | 브라우저 WebGPU | 결과 |
+| --- | --- | --- | --- |
+| Wikipe-tan 전신 541×1024 | 644 ms | 1,814 ms | 외곽 루프 5 + 내부 획 156 |
+| Wikipe-tan 얼굴 880×880 | 687 ms | 1,828 ms | 1 + 136 |
+| 합성 토끼귀 캐릭터 640×1024 | 528 ms | 1,665 ms | 1 + 48 (5,247점) |
+| 인물 사진 360×450 | 179 ms | 575 ms | 2 + 80 |
+
+실제 앱(빌드본, 깊이 포함): 첫 실행 11.2 s(모델 262 MB 다운로드 포함) → 앱 재시작 후 첫 분석 9.2 s(세션 생성·셰이더 컴파일) → 이후 **1.13 s**. 패키지된 exe(`dist/win-unpacked`)에서도 동일 결과(5,247점, 0.97 s) — `onnxruntime-node`의 `.node`/DLL이 `app.asar.unpacked`에서 로드됨을 확인.
 
 ## 7. 출처
 

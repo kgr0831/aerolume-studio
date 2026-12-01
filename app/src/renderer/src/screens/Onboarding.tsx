@@ -16,7 +16,7 @@ export function Onboarding({ onDone }: { onDone: () => void }): React.JSX.Elemen
     cvCapabilities().then(setCaps).catch(() => setCaps({ webgpu: false, models: [] }))
   }, [])
 
-  const models = (caps?.models ?? []).filter((m) => m.commercial && (!required || m.key === 'sam' || m.key === 'depth'))
+  const models = (caps?.models ?? []).filter((m) => m.commercial && (!required || ['sam', 'depth', 'lines', 'animeseg', 'mangaline'].includes(m.key)))
   const download = async (): Promise<void> => {
     setBusy(true)
     for (const m of models) {
@@ -128,7 +128,7 @@ export function Onboarding({ onDone }: { onDone: () => void }): React.JSX.Elemen
                 })}
               </ul>
               <div className="mt-4">
-                <Toggle label="필수 모델만 (SAM 2.1 · Depth V2 Small)" checked={required} onChange={setRequired} />
+                <Toggle label="필수 모델만 (분할·깊이·선 추출, 약 400 MB)" checked={required} onChange={setRequired} />
               </div>
               <div className="mt-6 flex justify-between">
                 <Button variant="ghost" onClick={onDone}>

@@ -7,9 +7,12 @@ import { toGray, type Img } from './raster'
 import {
   capabilities,
   estimateDepthMap,
+  nativeProgress,
   needsRecycle,
   preload,
   segment,
+  setNativeBridge,
+  type NativeBridge,
   type PromptPoint,
   type Report,
   type WorkerOpts
@@ -29,8 +32,39 @@ export type WorkerRequest =
 
 const ctx = self as unknown as {
   postMessage(m: unknown, t?: Transferable[]): void
-  onmessage: ((e: MessageEvent<WorkerRequest>) => void) | null
+  onmessage: ((e: MessageEvent<WorkerRequest | NativeMessage>) => void) | null
 }
+
+// ---------- native GPU bridge: worker -> host page (index.ts) -> preload -> main-process ONNX Runtime ----------
+
+/** host -> worker replies for native calls, and download progress pushed by the main process */
+export type NativeMessage =
+  | { type: 'nativeReply'; nid: number; result?: unknown; error?: string }
+  | { type: 'nativeProgress'; key: string; progress: number }
+const nativeCalls = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+let nid = 0
+function callNative<T>(
+  call: 'info' | 'ensure' | 'run',
+  args: unknown[],
+  transfer: Transferable[] = []
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const n = ++nid
+    nativeCalls.set(n, { resolve: resolve as (v: unknown) => void, reject })
+    ctx.postMessage({ type: 'native', nid: n, call, args }, transfer)
+  })
+}
+const bridge: NativeBridge = {
+  info: () => callNative('info', []),
+  ensure: (key) => callNative('ensure', [key]),
+  run: (key, feeds) =>
+    callNative(
+      'run',
+      [key, feeds],
+      [...new Set(Object.values(feeds).map((f) => f.data.buffer as ArrayBuffer))]
+    )
+}
+setNativeBridge(bridge)
 
 function toImg(bitmap: ImageBitmap, maxDim: number): Img {
   const k = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height))
@@ -147,7 +181,17 @@ async function handle(m: WorkerRequest): Promise<{ result: unknown; transfer?: T
 
 let chain = Promise.resolve()
 ctx.onmessage = (e) => {
-  const m = e.data
+  const d = e.data
+  // native replies must not queue behind the op that is waiting for them
+  if ('type' in d) {
+    if (d.type === 'nativeProgress') return nativeProgress(d.key, d.progress)
+    const c = nativeCalls.get(d.nid)
+    nativeCalls.delete(d.nid)
+    if (d.error !== undefined) c?.reject(new Error(d.error))
+    else c?.resolve(d.result)
+    return
+  }
+  const m = d
   chain = chain.then(async () => {
     try {
       const { result, transfer } = await handle(m)
