@@ -8,7 +8,7 @@
 | macOS 앱 | `deliverables/final/AerolumeStudio-2.0.0-*.dmg` (GitHub Actions macOS 러너에서 빌드·실행 검증, 미서명) |
 | 소스 저장소 | https://github.com/kgr0831/aerolume-studio (CI: Windows·macOS 빌드 + macOS 실행 스모크 테스트) |
 | 팀 서버 (SaaS 백엔드) | `server/aerolume-server.mjs` + `server/README.md` (사본: `deliverables/final/team-server/`) |
-| 웹 데모 | https://claude.ai/artifact/7DLmV6zoAx2D61FEDcKyW2 (기본 비공개 — 공유 메뉴에서 공개), 정적 파일 `deliverables/final/web-demo/` |
+| 웹 데모 (보조) | https://kgr0831.github.io/aerolume-studio/ (같은 UI의 브라우저 빌드, CI가 배포, Edge로 열어 검증: `app/tests/web/pagecheck.mjs`) · 정적 파일 `deliverables/final/web-demo/` |
 | 제안서 완성본 | `CV_기반_드론쇼_제어_시뮬레이터.docx` / `.pdf` (본문 3장 + 출처, 원본 양식 백업: `docs/archive/`) |
 | 앱 소스 | `app/` (Electron 44 · React 19 · TypeScript · three.js/R3F) |
 | CV 리서치 | `docs/research/CV_FRONTIER_RESEARCH.md` |
@@ -47,8 +47,8 @@ macOS에서 처음 실행: 압축 해제 후 `xattr -cr "Aerolume Studio.app"` (
 
 - **Figma**: 처음 지정한 파일은 연결 계정이 보기 권한뿐이라 쓰기가 거부되어, 합의에 따라 새 파일(위 링크)을 정본으로 사용합니다. Starter 플랜의 월 MCP 호출 한도가 소진되어 화면은 HTML 임포트 레이어이며 프로토타입 링크는 없습니다.
 - **서울 3D**: 서울 전역 공개 3D 모델은 사용하지 않았고, OSM 건물 높이 태그(약 13–30%)와 추정치로 명소 7곳을 베이크했습니다. 사진 복원은 단일 사진 단안 깊이 방식(상대 깊이를 거리 슬라이더로 보정)이며, 다중 사진 3DGS 학습은 서버급 GPU가 필요해 결과 임포트만 지원합니다.
-- **macOS**: dmg는 GitHub Actions macOS(arm64) 러너에서 빌드하고 실제로 실행해 서울 데모를 재생·검증했습니다(스크린샷·JSON 아티팩트). 서명·공증은 미구성이라 처음 실행 시 `xattr -cr "Aerolume Studio.app"`가 필요합니다. 네이티브 CV의 CoreML 경로와 Intel Mac은 미검증(Intel Mac은 WebGPU로 동작).
-- **웹 데모**: claude.ai 샌드박스에서는 외부 모델 다운로드·파일 다운로드가 막혀 CV는 고전 파이프라인, 내보내기는 데스크톱 앱에서 사용하세요. 같은 빌드를 로컬 Chromium에서 검증했습니다.
+- **macOS**: dmg는 GitHub Actions에서 빌드하고 Apple Silicon(arm64)과 Intel(x64) 러너에서 실제로 실행해 서울 데모 계획·안전 판정을 검증했습니다(`deliverables/final/mac-verification/`). Intel 러너는 GPU가 없는 VM이라 3D 대신 안내 화면이 뜨는 것까지 확인했습니다(실제 Intel Mac은 GPU로 3D 표시). 서명·공증은 미구성이라 처음 실행 시 `xattr -cr "Aerolume Studio.app"`가 필요합니다. 네이티브 CV의 CoreML 경로와 Intel Mac은 미검증(Intel Mac은 WebGPU로 동작).
+- **웹 데모**: 본 제품은 데스크톱 앱이며, 웹 데모는 같은 화면을 브라우저에서 보여 주는 보조 빌드입니다(프로젝트는 브라우저 저장소, 내보내기는 다운로드, 네이티브 GPU 추론 없음).
 - **SaaS**: 팀 서버는 단일 노드·JSON 파일 저장 방식입니다(규모가 커지면 DB로 교체). SSO·감사 로그·과금은 미구현이며, 인터넷 공개 시 HTTPS 리버스 프록시가 필요합니다.
 - `.skyc` 직접 생성은 하지 않습니다(조명 바이트코드 사양 미공개) — CSV zip을 Skybrush Studio에서 임포트하세요.
 - 공역 정보는 참고용 근사치입니다. 실제 비행은 드론원스톱(drone.onestop.go.kr) 승인과 현장 안전계획을 따르십시오.
