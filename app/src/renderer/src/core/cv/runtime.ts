@@ -590,6 +590,16 @@ export async function segment(img: Img, o: WorkerOpts, report: Report): Promise<
     const silKey = o.models?.silhouette ?? 'animeseg'
     let alpha = await net(silKey, '실루엣 모델')
     let silSrc: string = silKey
+    // the anime-silhouette net finds nothing in logos, shapes and diagrams: an empty silhouette would erase every
+    // line, so treat < 0.5 % coverage as "no silhouette" and segment classically instead
+    if (alpha) {
+      let on = 0
+      for (let i = 0; i < alpha.length; i++) if (alpha[i] > 0.5) on++
+      if (on < alpha.length * 0.005) {
+        warnings.push('실루엣 모델이 인물을 찾지 못했습니다 (고전 분할로 처리)')
+        alpha = null
+      }
+    }
     if (!alpha) {
       const m = alphaMask(img) ?? segmentClassic(img, { method: o.threshold })
       alpha = Float32Array.from(m, (v) => (v ? 1 : 0))

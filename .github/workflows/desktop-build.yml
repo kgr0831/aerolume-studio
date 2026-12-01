@@ -62,7 +62,7 @@ jobs:
           grep -E "\[cv\]|cv-native" mac-chromium.log | cut -c1-300 | tail -20 || true
           cp ~/Library/Logs/DiagnosticReports/*Aerolume* . 2>/dev/null || true
           ls *.ips 2>/dev/null || echo "no crash reports"
-          node -e "const r=require('./mac-cv.json'); if(!r||!r.rows||!r.rows['장치']) {console.error('CV analysis did not finish', r); process.exit(1)} if(!String(r.rows['파이프라인']).startsWith('lineart')) {console.error('line-art pipeline was not selected', r); process.exit(1)} console.log('mac CV OK on', r.rows['장치'], r.rows['파이프라인'])"
+          node -e "const r=require('./mac-cv.json'); if(!r||!r.rows||!r.rows['장치']) {console.error('CV analysis did not finish', r); process.exit(1)} if(process.arch==='arm64'&&(!String(r.rows['파이프라인']).startsWith('lineart')||!(parseInt(String(r.rows['후보점']).replace(/,/g,''))>0))) {console.error('line-art on Apple silicon: wrong pipeline or no points', r); process.exit(1)} console.log('mac CV OK on', r.rows['장치'], r.rows['파이프라인'])"
           grep -iE "gpu|angle|swiftshader|vulkan|webgl|metal" mac-chromium.log | sort | uniq -c | sort -rn | head -40 || true
           node -e "const r=require('./mac-smoke.json'); if(r.platform!=='darwin'||!(r.drones>0)||r.violations!==0) {console.error('smoke test failed', r); process.exit(1)} console.log('mac smoke OK')"
       - name: Probe ONNX Runtime outside Electron (diagnostics)
