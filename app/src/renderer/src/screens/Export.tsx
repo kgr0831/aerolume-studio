@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { Package, Table, FileText, FolderOpen, CheckCircle2, ShieldAlert } from 'lucide-react'
-import { exportFlightPackage, safetyReportHtml, verdict } from '@renderer/core/show'
+import { exportFlightPackage, safetyReportHtml, verdict, type ExportSite } from '@renderer/core/show'
+import { listVenues, venueLocalToLatLon } from '@renderer/core/geo'
+import { activeSites, siteYaw } from '@renderer/scene/sites'
 import { useStudio } from '@renderer/state/store'
 import { Badge, Button, Segmented, cx, spring } from '@renderer/ui/kit'
 import { toast } from '@renderer/shell/Shell'
@@ -13,6 +15,19 @@ export function ExportScreen(): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   const [ack, setAck] = useState(false)
+  const [sites, setSites] = useState<ExportSite[]>([])
+  useEffect(() => {
+    listVenues().then((vs) => {
+      const v = vs.find((x) => x.id === s.venueId)
+      if (!v) return
+      setSites(
+        activeSites(v, s.siteIds).map((st) => {
+          const g = venueLocalToLatLon(v, st.origin)
+          return { id: st.id, name: st.nameKo, yaw: siteYaw(v, st), lat: g.lat, lon: g.lon, alt: g.alt }
+        })
+      )
+    })
+  }, [s.venueId, s.siteIds])
   if (!plan || !metrics)
     return (
       <div className="absolute inset-0 grid place-items-center text-fg-muted text-[13px]">
@@ -25,12 +40,12 @@ export function ExportScreen(): React.JSX.Element {
   const v = verdict(metrics)
   const meta = { title: s.name, venue: s.venueId }
   const n = plan.droneCount
-  const estMB = ((plan.duration * Number(hz) * n * 52) / 1e6 / 3).toFixed(1) // ≈52 B per CSV row, ~3× deflate
+  const estMB = ((plan.duration * Number(hz) * n * 52 * Math.max(1, sites.length)) / 1e6 / 3).toFixed(1) // ≈52 B per CSV row, ~3× deflate
 
   const run = async (): Promise<void> => {
     setBusy(true)
     try {
-      const blob = await exportFlightPackage(plan, metrics, meta, Number(hz))
+      const blob = await exportFlightPackage(plan, metrics, meta, Number(hz), sites)
       const path = await window.api.saveFile({ defaultName: `${s.name.replace(/[\\/:*?"<>|]/g, '_')}.aerolume.zip`, filters: [{ name: 'Flight package', extensions: ['zip'] }], data: await blob.arrayBuffer() })
       if (path) {
         setDone(path)
@@ -63,7 +78,14 @@ export function ExportScreen(): React.JSX.Element {
         <div className="mt-6 max-w-[820px] rounded-lg bg-raised border border-line-subtle p-4 text-[12px] text-fg-muted space-y-1.5">
           <div className="text-[13px] font-semibold text-fg">좌표 &amp; 파일</div>
           <div>좌표계: 쇼 원점 기준 로컬 ENU (x 동, y 북, z 상) · 단위 m · 시간 ms</div>
-          <div>쇼 원점: {s.venueId} 장소의 showOrigin (위경도는 show.json의 venue 메타에서 변환)</div>
+          <div>지점별 원점 = 이륙장 중심, 좌표축은 실제 동·북·상(ENU)으로 회전 반영 · sites.json에 위경도·방위 기록</div>
+          <ul className="space-y-0.5">
+            {sites.map((x, i) => (
+              <li key={x.id} className="ae-num text-[11px]">
+                {String(i + 1).padStart(2, '0')} · {x.name} · {x.lat.toFixed(5)}, {x.lon.toFixed(5)} · 방위 {Math.round((((x.yaw * 180) / Math.PI) % 360 + 360) % 360)}°
+              </li>
+            ))}
+          </ul>
           <div className="flex items-center gap-3">
             샘플링
             <Segmented size="sm" value={hz} onChange={setHz} options={[{ value: '4', label: '4 Hz' }, { value: '10', label: '10 Hz' }, { value: '25', label: '25 Hz' }]} />

@@ -12,11 +12,15 @@ export enum BuildingKind {
   Gold = 5,
   Media = 6,
   Floodlit = 7,
-  Heritage = 8
+  Heritage = 8,
+  /** DDP aluminium panels with point LEDs */
+  Panel = 9,
+  /** apartment slab: balconies, stair cores, rooftop crown */
+  Apartment = 10
 }
 
 export type LandmarkType =
-  'lotteTower' | 'tower63' | 'nSeoulTower' | 'archBridge' | 'rainbowFountain' | 'hill'
+  'lotteTower' | 'tower63' | 'nSeoulTower' | 'archBridge' | 'rainbowFountain' | 'hill' | 'loft'
 
 export interface Landmark {
   type: LandmarkType
@@ -31,6 +35,9 @@ export interface Landmark {
   width?: number
   count?: number
   sigma?: number
+  /** loft (DDP): rings resampled to equal length, y relative to the landmark base; building kind for the facade */
+  levels?: Array<{ y: number; ring: Array<[number, number]> }>
+  kind?: number
 }
 
 interface B64Polys {
@@ -57,11 +64,11 @@ export interface VenueFile {
   attribution: string
   source: Record<string, string | null>
   waterY: number | null
-  buildings: B64Polys & { height: string; kind: string }
+  buildings: B64Polys & { height: string; kind: string; base?: string }
   water: B64Polys
   roads: B64Lines & { cls: string }
   bridges: B64Lines & { y: string; width: string; rail: string }
-  landcover: { n: number; size: number; green: string; water: string }
+  landcover: { n: number; size: number; green: string; water: string; trees?: string }
   terrain: { n: number; size: number; h: string } | null
   landmarks: Landmark[]
   far: Landmark[]
@@ -87,11 +94,13 @@ export interface VenueGeometry {
   elevation0: number
   attribution: string
   frame: GeoFrame
-  buildings: PolySet & { height: Float32Array; kind: Uint8Array }
+  /** height = top above ground, base = bottom above ground (building:part min_height), both metres */
+  buildings: PolySet & { height: Float32Array; base: Float32Array; kind: Uint8Array }
   water: PolySet
   roads: LineSet & { cls: Uint8Array }
   bridges: LineSet & { y: Float32Array; width: Uint8Array; rail: Uint8Array }
-  landcover: { n: number; size: number; green: Uint8Array; water: Uint8Array }
+  /** n×n grids, row = z (north→south), col = x; trees: 255 woods, ~110 park, 0 none */
+  landcover: { n: number; size: number; green: Uint8Array; water: Uint8Array; trees: Uint8Array }
   terrain: { n: number; size: number; h: Float32Array } | null
   landmarks: Landmark[]
   far: Landmark[]
@@ -105,21 +114,21 @@ export interface LoadedVenue {
 export const OSM_ATTRIBUTION = '© OpenStreetMap contributors'
 
 // ---------------------------------------------------------------- decoding
-function bytes(b64: string): Uint8Array {
+export function bytes(b64: string): Uint8Array {
   const s = atob(b64)
   const out = new Uint8Array(s.length)
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
   return out
 }
 // little-endian typed views (every target platform is LE; atob output buffers start aligned)
-const i16 = (s: string): Int16Array => new Int16Array(bytes(s).buffer)
+export const i16 = (s: string): Int16Array => new Int16Array(bytes(s).buffer)
 const u16 = (s: string): Uint16Array => new Uint16Array(bytes(s).buffer)
 const u32 = (s: string): Uint32Array => new Uint32Array(bytes(s).buffer)
 const scaled = (a: Int16Array | Uint16Array, q: number): Float32Array =>
   Float32Array.from(a, (v) => v * q)
 
 export function decodeVenueFile(f: VenueFile): VenueGeometry {
-  if (f.format !== 'aerolume-venue' || f.version !== 1)
+  if (f.format !== 'aerolume-venue' || (f.version !== 1 && f.version !== 2))
     throw new Error(`unsupported venue file ${f.format} v${f.version}`)
   const q = f.q
   const polys = (p: B64Polys): PolySet => ({
@@ -137,6 +146,9 @@ export function decodeVenueFile(f: VenueFile): VenueGeometry {
     buildings: {
       ...polys(f.buildings),
       height: scaled(u16(f.buildings.height), q),
+      base: f.buildings.base
+        ? scaled(u16(f.buildings.base), q)
+        : new Float32Array(u16(f.buildings.polys).length),
       kind: bytes(f.buildings.kind)
     },
     water: polys(f.water),
@@ -147,7 +159,14 @@ export function decodeVenueFile(f: VenueFile): VenueGeometry {
       width: bytes(f.bridges.width),
       rail: bytes(f.bridges.rail)
     },
-    landcover: { ...f.landcover, green: bytes(f.landcover.green), water: bytes(f.landcover.water) },
+    landcover: {
+      ...f.landcover,
+      green: bytes(f.landcover.green),
+      water: bytes(f.landcover.water),
+      trees: f.landcover.trees
+        ? bytes(f.landcover.trees)
+        : new Uint8Array(f.landcover.n * f.landcover.n)
+    },
     terrain: f.terrain && { n: f.terrain.n, size: f.terrain.size, h: scaled(i16(f.terrain.h), q) },
     landmarks: f.landmarks,
     far: f.far
@@ -176,7 +195,7 @@ export function groundHeight(g: VenueGeometry, x: number, z: number): number {
 // ---------------------------------------------------------------- loading
 // Files live in src/renderer/public/venues -> served by Vite in dev, copied to out/renderer/venues in builds.
 // Resolving against document.baseURI works for http://localhost (dev) and file://.../index.html (packaged).
-function venueUrl(file: string): string {
+export function venueUrl(file: string): string {
   return new URL(`venues/${file}`, document.baseURI).href
 }
 

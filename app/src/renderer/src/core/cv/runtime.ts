@@ -4,9 +4,10 @@
 
 import * as transformers from '@huggingface/transformers'
 import type { ShapeTarget } from '../../../../shared/types'
+import { extractLines, illustrationScore, type Lines } from './lines'
 import { MODELS, resolveModel, type ModelKey, type ModelSpec } from './models'
 import { alphaMask, cleanMask, flatBackground, resizeNearest, type Img, type Mask } from './raster'
-import { lineArt, pickSubject, segmentClassic, type Candidate } from './target'
+import { pickSubject, segmentClassic, type Candidate } from './target'
 
 export type Pipeline = 'auto' | 'subject' | 'prompt' | 'lineart' | 'classic'
 export interface PromptPoint {
@@ -26,7 +27,12 @@ export interface WorkerOpts {
   /** registry overrides; defaults: subject 'sam' (auto box prompt), prompt 'sam', depth 'depth' */
   models?: { subject?: ModelKey; depth?: ModelKey; prompt?: ModelKey }
   allowNonCommercial?: boolean
+  /** line art: 0 = only bold, long strokes .. 1 = every faint/short stroke (default 0.5) */
+  lineDetail?: number
 }
+
+/** ShapeTarget meta plus a short Korean, user-facing reason when a model could not be used (else absent). */
+export type CvMeta = ShapeTarget['meta'] & { warning?: string }
 export interface CapModel {
   key: ModelKey
   id: string
@@ -63,6 +69,12 @@ transformers.env.allowLocalModels = false
 transformers.env.allowRemoteModels = true
 // Cache API ('transformers-cache', also caches the ORT wasm binary); Node uses its FS cache instead
 transformers.env.useBrowserCache = typeof caches !== 'undefined'
+// transformers.js points ORT's runtime (wasm + glue) at cdn.jsdelivr.net. When that fetch failed, every model failed
+// together ("no available backend found ... Failed to fetch dynamically imported module", reproduced with the CDN
+// blocked). The production bundle already ships ORT's wasm (Vite emits it from ORT's own import.meta.url
+// reference), so use it and drop the third-party CDN. Dev (pre-bundled deps, no emitted wasm) keeps the CDN.
+if (import.meta.env?.PROD && transformers.env.backends.onnx.wasm)
+  transformers.env.backends.onnx.wasm.wasmPaths = undefined
 const tf = async (): Promise<TF> => transformers
 
 let gpuP: Promise<Gpu> | null = null
@@ -94,7 +106,29 @@ const dtypeFor = (s: ModelSpec, d: Device, g: Gpu): string | null =>
 // every later WebGPU session fails; after a WASM bad_alloc every later WASM session fails). So: stop using the
 // failed device here, and tell the worker host to replace this worker once idle.
 const broken = new Set<Device>()
-export const needsRecycle = (): boolean => broken.size > 0
+// ORT also caches a failed runtime load for the realm, so a network failure needs a fresh worker too.
+let stale = false
+export const needsRecycle = (): boolean => broken.size > 0 || stale
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+/** Download / runtime-fetch failures are identical on every device: never blame (or retry) the device for them. */
+const isNetwork = (e: unknown): boolean =>
+  /fetch|network|ERR_[A-Z_]+|Could not locate|status:? ?[45]\d\d|offline|timed? ?out|dynamically imported module/i.test(
+    message(e)
+  )
+
+/** Short Korean reason for the UI (meta.warning). The raw error goes to the console. */
+export function reasonKo(e: unknown): string {
+  const m = message(e)
+  if (isNetwork(e))
+    return '모델 다운로드 실패 — 인터넷 연결이나 방화벽(huggingface.co)을 확인하세요'
+  if (/sha-?256/i.test(m)) return '모델 파일이 손상되었습니다 — 다시 시도하세요'
+  if (/no usable device/.test(m)) return '이 PC에서 실행할 수 없는 모델입니다'
+  if (/bad_alloc|out of memory/i.test(m)) return '메모리 부족으로 실행하지 못했습니다'
+  if (/webgpu|shader|storage buffer|device (was )?lost|GPU/i.test(m))
+    return 'GPU 실행 실패 — 그래픽 드라이버를 확인하세요'
+  return `실행 실패 (${m.slice(0, 48)})`
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Instance = { pipe?: any; model?: any; processor?: any }
@@ -120,6 +154,8 @@ function instance(s: ModelSpec, device: Device, report: Report): Promise<Instanc
           model: await t.Sam2Model.from_pretrained(s.id, opts as any),
           processor: await t.AutoProcessor.from_pretrained(s.id)
         }
+      if (s.task === 'line-drawing')
+        throw new Error(`${s.key}: raw ONNX model, not a transformers.js pipeline`)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return { pipe: await t.pipeline(s.task, s.id, opts as any) }
     })()
@@ -158,6 +194,11 @@ async function withModel<T>(
       return { value: await fn(await instance(s, device, report)), device }
     } catch (e) {
       err = e
+      loaded.delete(`${s.key}@${device}`)
+      if (isNetwork(e)) {
+        stale = true
+        break
+      }
       broken.add(device)
       for (const k of loaded.keys()) if (k.endsWith(`@${device}`)) loaded.delete(k)
     }
@@ -166,6 +207,8 @@ async function withModel<T>(
 }
 
 export async function isCached(s: ModelSpec): Promise<boolean> {
+  if (s.file)
+    return typeof caches !== 'undefined' && !!(await (await caches.open(CACHE)).match(fileUrl(s)))
   try {
     const t = await tf()
     const g = await gpu()
@@ -208,7 +251,10 @@ async function mlDis(img: Img, s: ModelSpec, report: Report): Promise<MaskResult
 }
 
 /** full-frame relative depth (0..255, larger = nearer) for photo → 3D reconstruction */
-export async function estimateDepthMap(img: Img, report: Report): Promise<{ depth: Uint8Array; device: Device; model: string }> {
+export async function estimateDepthMap(
+  img: Img,
+  report: Report
+): Promise<{ depth: Uint8Array; device: Device; model: string }> {
   const spec = resolveModel('depth')
   const r = await mlDepth(img, spec, report)
   return { ...r, model: spec.id }
@@ -303,20 +349,125 @@ async function mlMask(
   return { mask: pick.mask, device, from: pick.from === 'sam' ? 'subject' : 'subject→classic' }
 }
 
+// ---------- learned line drawing (raw ONNX on onnxruntime-web; not a transformers.js architecture) ----------
+
+const CACHE = 'aerolume-models'
+const fileUrl = (s: ModelSpec): string => `https://huggingface.co/${s.id}/resolve/main/${s.file}`
+
+type Ort = typeof import('onnxruntime-web')
+let ortP: Promise<Ort> | null = null
+const ortLib = (): Promise<Ort> =>
+  (ortP ??= (
+    CPU === 'cpu'
+      ? (import(/* @vite-ignore */ ['onnxruntime', 'node'].join('-')) as Promise<Ort>)
+      : (import('onnxruntime-web/webgpu') as Promise<Ort>)
+  ).then((o) => {
+    // production ships this ORT's wasm next to the worker chunk; the dev server does not
+    if (CPU !== 'cpu' && !import.meta.env?.PROD)
+      o.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${o.env.versions.web}/dist/`
+    return o
+  }))
+
+/** Download once (Cache API), verify SHA-256, report progress. */
+async function modelBytes(s: ModelSpec, report: Report): Promise<Uint8Array> {
+  const url = fileUrl(s)
+  const cache = typeof caches !== 'undefined' ? await caches.open(CACHE) : null
+  const hit = await cache?.match(url)
+  if (hit) return new Uint8Array(await hit.arrayBuffer())
+  const r = await fetch(url)
+  if (!r.ok || !r.body) throw new Error(`download ${s.file}: status ${r.status}`)
+  const total = Number(r.headers.get('content-length')) || s.sizeMB.wasm * 1e6
+  const reader = r.body.getReader()
+  const parts: Uint8Array[] = []
+  let got = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    parts.push(value)
+    got += value.length
+    report(`download:${s.key}`, Math.min(1, got / total))
+  }
+  const buf = new Uint8Array(got)
+  let o = 0
+  for (const p of parts) {
+    buf.set(p, o)
+    o += p.length
+  }
+  if (s.sha256) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buf))
+    const hex = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('')
+    if (hex !== s.sha256) throw new Error(`sha256 mismatch for ${s.file}`)
+  }
+  await cache?.put(url, new Response(buf))
+  return buf
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const lineSessions = new Map<Device, Promise<any>>()
+
+/** Informative Drawings: RGB 0..1 [1,3,H,W] (H, W multiples of 8) -> lines [1,1,H,W], 0 = ink .. 1 = paper. */
+async function mlLines(
+  img: Img,
+  s: ModelSpec,
+  report: Report
+): Promise<{ map: Float32Array; device: Device }> {
+  const ort = await ortLib()
+  const bytes = await modelBytes(s, report)
+  const { width: w, height: h, data } = img
+  const W = Math.ceil(w / 8) * 8
+  const H = Math.ceil(h / 8) * 8
+  const x = new Float32Array(3 * W * H).fill(1) // pad with paper white
+  for (let y = 0; y < h; y++)
+    for (let xx = 0; xx < w; xx++) {
+      const p = (y * w + xx) * 4
+      const a = data[p + 3] / 255
+      for (let c = 0; c < 3; c++)
+        x[c * W * H + y * W + xx] = (data[p + c] * a + 255 * (1 - a)) / 255
+    }
+  let err: unknown = new Error(`${s.key}: no usable device`)
+  for (const device of await devicesFor(s)) {
+    try {
+      let sp = lineSessions.get(device)
+      if (!sp) {
+        sp = ort.InferenceSession.create(bytes, {
+          executionProviders: [device === 'wasm' ? CPU : 'webgpu']
+        })
+        lineSessions.set(device, sp)
+      }
+      const session = await sp
+      const out = await session.run({ image: new ort.Tensor('float32', x, [1, 3, H, W]) })
+      const lm = out[session.outputNames[0]].data as Float32Array
+      const map = new Float32Array(w * h)
+      for (let y = 0; y < h; y++) map.set(lm.subarray(y * W, y * W + w), y * w)
+      return { map, device }
+    } catch (e) {
+      err = e
+      lineSessions.delete(device)
+      if (isNetwork(e)) {
+        stale = true
+        break
+      }
+      broken.add(device)
+    }
+  }
+  throw err
+}
+
 // ---------- pipeline ----------
 
 export interface Segmented {
   mask: Mask
   depth: Uint8Array | null
-  lines: boolean
-  meta: ShapeTarget['meta']
+  /** set for line art: the strokes the drones should draw (see lines.ts lineTarget) */
+  lines: Lines | null
+  meta: CvMeta
 }
 
 export async function segment(img: Img, o: WorkerOpts, report: Report): Promise<Segmented> {
   const t0 = performance.now()
   const { width: w, height: h } = img
   const models: string[] = []
-  const notes: string[] = []
+  const warnings: string[] = []
   let device: ShapeTarget['meta']['device'] = 'classic'
   const subject = resolveModel(o.models?.subject ?? 'sam')
   const prompt = resolveModel(o.models?.prompt ?? 'sam')
@@ -332,41 +483,66 @@ export async function segment(img: Img, o: WorkerOpts, report: Report): Promise<
   const keepAt = positives.map(
     (p) => Math.min(h - 1, Math.floor(p.y * h)) * w + Math.min(w - 1, Math.floor(p.x * w))
   )
+  const fail = (role: string, e: unknown, fallback: string): void => {
+    console.warn(`[cv] ${role} failed`, e)
+    warnings.push(`${role}: ${reasonKo(e)} ${fallback}`)
+  }
 
   let source = 'classic'
-  const ml = async (s: ModelSpec, points?: PromptPoint[]): Promise<Mask | null> => {
-    report('segment', 0)
-    try {
-      const r = await mlMask(img, s, report, points)
-      models.push(s.id)
-      device = r.device
-      source = r.from
-      return r.mask
-    } catch (e) {
-      notes.push(`${s.key} unavailable: ${e instanceof Error ? e.message : String(e)}`)
-      return null
-    }
-  }
-
   let mask: Mask | null = null
-  if (usePrompt) mask = await ml(prompt, o.points)
-  else if (o.pipeline !== 'classic') {
-    mask = alphaMask(img)
-    if (mask) source = 'alpha'
-    else if (
-      o.pipeline === 'subject' ||
-      ((subject.commercial || o.allowNonCommercial) && (await isCached(subject)))
-    ) {
-      mask = await ml(subject)
+  let lines: Lines | null = null
+  // line art: explicit, or `auto` on illustrations (flat colours + dark ink strokes)
+  const illustration =
+    o.pipeline === 'lineart' || o.pipeline === 'auto' ? illustrationScore(img).illustration : false
+  if (o.pipeline === 'lineart' || (o.pipeline === 'auto' && illustration)) {
+    let map: Float32Array | null = null
+    source = 'ink' // inked art is traced exactly without a model
+    if (!illustration) {
+      const ls = resolveModel('lines')
+      report('lines', 0)
+      try {
+        const r = await mlLines(img, ls, report)
+        map = r.map
+        models.push(ls.id)
+        device = r.device
+        source = 'lines'
+      } catch (e) {
+        fail('선화 모델', e, '(고전 방식으로 처리)')
+        source = 'edges'
+      }
+    }
+    lines = extractLines(img, o.lineDetail ?? 0.5, map)
+    mask = lines.mask
+  } else {
+    const ml = async (s: ModelSpec, role: string, points?: PromptPoint[]): Promise<Mask | null> => {
+      report('segment', 0)
+      try {
+        const r = await mlMask(img, s, report, points)
+        models.push(s.id)
+        device = r.device
+        source = r.from
+        return r.mask
+      } catch (e) {
+        fail(role, e, '(고전 방식으로 처리)')
+        return null
+      }
+    }
+    if (usePrompt) mask = await ml(prompt, '클릭 분할 모델', o.points)
+    else if (o.pipeline !== 'classic') {
+      mask = alphaMask(img)
+      if (mask) source = 'alpha'
+      else if (
+        o.pipeline === 'subject' ||
+        ((subject.commercial || o.allowNonCommercial) && (await isCached(subject)))
+      )
+        mask = await ml(subject, '피사체 모델')
+    }
+    if (mask) mask = cleanMask(mask, w, h, { radius: 1 })
+    if (!mask || !mask.some((v) => v)) {
+      mask = segmentClassic(img, { method: o.threshold, keepAt })
+      source = 'classic'
     }
   }
-  if (mask) mask = cleanMask(mask, w, h, { radius: 1 })
-  if (!mask || !mask.some((v) => v)) {
-    mask = segmentClassic(img, { method: o.threshold, keepAt })
-    source = 'classic'
-  }
-  const lines = o.pipeline === 'lineart'
-  if (lines) mask = lineArt(img, mask)
 
   let depth: Uint8Array | null = null
   if (o.depth) {
@@ -377,11 +553,17 @@ export async function segment(img: Img, o: WorkerOpts, report: Report): Promise<
       models.push(depthSpec.id)
       if (device === 'classic') device = r.device
     } catch (e) {
-      notes.push(`depth unavailable: ${e instanceof Error ? e.message : String(e)}`)
+      fail('깊이 모델', e, '(평면으로 처리)')
     }
   }
-  const pipeline = `${o.pipeline}:${source}${lines ? '+lines' : ''}${depth ? '+depth' : ''}${notes.length ? ` (${notes.join('; ')})` : ''}`
-  return { mask, depth, lines, meta: { pipeline, models, ms: performance.now() - t0, device } }
+  const meta: CvMeta = {
+    pipeline: `${o.pipeline}:${source}${depth ? '+depth' : ''}`,
+    models,
+    ms: performance.now() - t0,
+    device
+  }
+  if (warnings.length) meta.warning = warnings.join(' · ')
+  return { mask, depth, lines, meta }
 }
 
 export async function capabilities(): Promise<{
@@ -415,7 +597,8 @@ export async function preload(
   for (const k of keys) {
     const s = resolveModel(k)
     checkLicense(s, { allowNonCommercial })
-    await withModel(s, report, async () => undefined)
+    if (s.file) await modelBytes(s, report)
+    else await withModel(s, report, async () => undefined)
     done.push(s.id)
   }
   return done

@@ -41,8 +41,10 @@ export function depthToPointCloud(m: DepthInput, o: ReconOptions = {}): PointClo
   const max = o.maxPoints ?? 180_000
   const step = Math.max(1, Math.ceil(Math.sqrt((m.width * m.height) / max)))
   const f = m.width / 2 / Math.tan(fov / 2)
-  const cx = m.width / 2, cy = m.height / 2
-  const pos: number[] = [], col: number[] = []
+  const cx = m.width / 2,
+    cy = m.height / 2
+  const pos: number[] = [],
+    col: number[] = []
   for (let v = 0; v < m.height; v += step)
     for (let u = 0; u < m.width; u += step) {
       const i = v * m.width + u
@@ -52,7 +54,11 @@ export function depthToPointCloud(m: DepthInput, o: ReconOptions = {}): PointClo
       pos.push(((u - cx) / f) * z, (-(v - cy) / f) * z, -z)
       col.push(m.rgb[i * 4] / 255, m.rgb[i * 4 + 1] / 255, m.rgb[i * 4 + 2] / 255)
     }
-  return { positions: Float32Array.from(pos), colors: Float32Array.from(col), count: pos.length / 3 }
+  return {
+    positions: Float32Array.from(pos),
+    colors: Float32Array.from(col),
+    count: pos.length / 3
+  }
 }
 
 /** yaw (rad, about +y) that turns the camera's −z axis from `from` towards `to` */
@@ -62,7 +68,18 @@ export function lookYaw(from: Vec3, to: Vec3): number {
 
 /** ASCII PLY (x y z red green blue) — opens in CloudCompare / MeshLab / Blender, input for 3DGS initialisation */
 export function toPly(c: PointCloud): string {
-  const lines = ['ply', 'format ascii 1.0', `element vertex ${c.count}`, 'property float x', 'property float y', 'property float z', 'property uchar red', 'property uchar green', 'property uchar blue', 'end_header']
+  const lines = [
+    'ply',
+    'format ascii 1.0',
+    `element vertex ${c.count}`,
+    'property float x',
+    'property float y',
+    'property float z',
+    'property uchar red',
+    'property uchar green',
+    'property uchar blue',
+    'end_header'
+  ]
   for (let i = 0; i < c.count; i++)
     lines.push(
       `${c.positions[i * 3].toFixed(3)} ${c.positions[i * 3 + 1].toFixed(3)} ${c.positions[i * 3 + 2].toFixed(3)} ` +

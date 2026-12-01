@@ -7,9 +7,10 @@ in app/src/renderer/public/venues/. Format: docs/product/VENUE_FORMAT.md
   python bake.py                 # download (cached) + extract + bake all venues
   python bake.py --only nodeul   # bake one venue (extraction cache reused)
   python bake.py find 물빛        # list named OSM features near venues (for picking viewpoints)
+  python bake.py far             # only the shared Seoul far field (far/seoul-far.json + .webp)
   python bake.py --refresh       # re-download OSM extract and re-extract
 """
-import argparse, base64, json, math, pickle, random, re, sys, time
+import argparse, base64, json, math, pickle, random, re, subprocess, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +26,7 @@ OUT = HERE.parents[1] / 'app' / 'src' / 'renderer' / 'public' / 'venues'
 PBF_URL = 'https://download.geofabrik.de/asia/south-korea-latest.osm.pbf'
 DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 UA = 'AerolumeVenueBaker/1.0 (open-data bake script; python-requests)'
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 Q = 0.1  # metres per stored coordinate unit (int16 -> +-3276 m)
 ATTRIBUTION = ('© OpenStreetMap contributors (ODbL 1.0, openstreetmap.org/copyright) · '
                'Elevation: AWS Terrain Tiles / Mapzen (SRTM, NASA/USGS)')
@@ -117,14 +118,41 @@ NAME_OVERRIDES = [
     (r'세빛섬|가빛섬|채빛섬|솔빛섬|예빛섬|Some Sevit|Floating Island', None, 6),
     (r'노들섬|Nodeul', None, 2), (r'국회의사당', 32, 8),
 ]
-# building kinds (shader styles) - keep in sync with core/geo/types.ts BuildingKind
-K_RES, K_OFFICE, K_CULTURE, K_DIM, K_SLEEK, K_GOLD, K_MEDIA, K_FLOOD, K_HERITAGE = range(9)
+# building kinds (shader styles) - keep in sync with core/geo/venueData.ts BuildingKind
+K_RES, K_OFFICE, K_CULTURE, K_DIM, K_SLEEK, K_GOLD, K_MEDIA, K_FLOOD, K_HERITAGE, K_PANEL, K_APT = range(11)
 
 KEEP_KEYS = ('building', 'height', 'bridge:name', 'building:levels', 'name', 'name:en', 'name:ko', 'highway', 'railway', 'bridge',
              'tunnel', 'layer', 'lanes', 'width', 'oneway', 'natural', 'water', 'waterway', 'leisure', 'landuse',
-             'place', 'man_made', 'tower:type', 'tourism', 'historic', 'heritage', 'amenity', 'shop', 'area')
-EXTRACT_KEYS = ('building', 'natural', 'waterway', 'water', 'leisure', 'landuse', 'highway', 'railway', 'place',
-                'man_made', 'name', 'tourism', 'historic')
+             'place', 'man_made', 'tower:type', 'tourism', 'historic', 'heritage', 'amenity', 'shop', 'area',
+             'building:part', 'min_height', 'building:min_level')
+EXTRACT_KEYS = ('building', 'building:part', 'natural', 'waterway', 'water', 'leisure', 'landuse', 'highway', 'railway',
+                'place', 'man_made', 'name', 'tourism', 'historic')
+
+# Seoul-wide far field (shared by every venue): city light raster, tall-building blocks, DEM mountain ring
+FAR_CENTER = (37.545, 126.99)  # lat, lon
+FAR_HALF = 30000.0  # m: square of 60 km reaches ~20 km beyond every venue (북한산, 관악산, 남한산성 ...)
+FAR_RASTER = 2048  # px (29 m/px) - R: lit floor-area density, G: major roads, B: water 255 / forest 150 / park 80
+FAR_DEM_N = 512  # grid (117 m)
+FAR_MIN_H = 28.0  # m: buildings at least this tall become instanced blocks in the far field
+FAR_ROADS = {'motorway': 255, 'motorway_link': 200, 'trunk': 235, 'trunk_link': 190, 'primary': 190,
+             'primary_link': 150, 'secondary': 130}
+
+# apartment complexes: named residential landuse, brand names, or block numbers (101동, 1203)
+APT_NAME = re.compile(r'아파트|APT|단지|래미안|자이|e편한|이편한|힐스테이트|푸르지오|아이파크|롯데캐슬|더샵|[Ss][Kk] ?뷰|위브|'
+                      r'센트레빌|리센츠|엘스|트리지움|헬리오|파크리오|아크로|디에이치|주공|캐슬|팰리스|리버뷰|파크뷰|하이츠|'
+                      r'맨션|한신|우성|현대\d|삼성\d|쌍용|대림|벽산|금호|한양|미성|진로|신동아|코오롱|두산|트라팰리스')
+BLOCK_NAME = re.compile(r'^\s*(제\s*)?\d{1,4}\s*동\s*$|^\s*\d{3,4}\s*$|^\s*[A-Z가-힣]\s*동\s*$')
+# business districts: office towers run taller (lat0, lon0, lat1, lon1)
+CBD = [(37.519, 126.915, 37.532, 126.935),  # 여의도
+       (37.562, 126.970, 37.575, 126.995),  # 광화문·종로·을지로
+       (37.497, 127.020, 37.512, 127.065),  # 테헤란로
+       (37.506, 127.095, 37.517, 127.110),  # 잠실
+       (37.525, 126.960, 37.535, 126.975),  # 용산
+       (37.550, 126.968, 37.560, 126.978)]  # 서울역
+
+
+def in_cbd(lat, lon):
+    return any(a <= lat <= c and b <= lon <= d for a, b, c, d in CBD)
 
 
 # ---------------------------------------------------------------- download helpers
@@ -168,11 +196,36 @@ def venue_bbox(v, margin=600):
     return (v['lon'] - r / fr.kx, v['lat'] - r / fr.kz, v['lon'] + r / fr.kx, v['lat'] + r / fr.kz)
 
 
+def far_frame():
+    return Frame(*FAR_CENTER)
+
+
+def far_bbox(margin=0.0):
+    fr = far_frame()
+    h = FAR_HALF + margin
+    return (FAR_CENTER[1] - h / fr.kx, FAR_CENTER[0] - h / fr.kz, FAR_CENTER[1] + h / fr.kx, FAR_CENTER[0] + h / fr.kz)
+
+
+def far_area_kind(t):
+    if is_water(t):
+        return 'water'
+    if t.get('natural') == 'wood' or t.get('landuse') == 'forest':
+        return 'forest'
+    if is_green(t):
+        return 'park'
+    if t.get('landuse') == 'residential' and APT_NAME.search(t.get('name', '')):
+        return 'complex'
+    if t.get('landuse') in ('commercial', 'retail'):
+        return 'commercial'
+    return None
+
+
 def extract(pbf, refresh=False):
     import osmium
     from osmium.filter import KeyFilter
     out = CACHE / 'extract.pkl'
-    if out.exists() and not refresh and out.stat().st_mtime > pbf.stat().st_mtime:
+    far_out = CACHE / 'far.pkl'
+    if out.exists() and far_out.exists() and not refresh and out.stat().st_mtime > pbf.stat().st_mtime:
         return pickle.loads(out.read_bytes())
     boxes = {v['id']: venue_bbox(v) for v in VENUES}
     # hero points are also kept for far placement
@@ -189,7 +242,13 @@ def extract(pbf, refresh=False):
     def near(lon, lat):
         return W <= lon <= E and S <= lat <= N
 
+    FW, FS, FE, FN = far_bbox()
+
+    def in_far(lon, lat):
+        return FW <= lon <= FE and FS <= lat <= FN
+
     data = {k: {'areas': [], 'lines': [], 'nodes': []} for k in allb}
+    far = {'bld': [], 'bld_tags': [], 'areas': [], 'roads': []}
     wkb = osmium.geom.WKBFactory()
     fp = osmium.FileProcessor(str(pbf)).with_locations().with_areas().with_filter(KeyFilter(*EXTRACT_KEYS))
     t0, n = time.time(), 0
@@ -201,12 +260,29 @@ def extract(pbf, refresh=False):
         try:
             if o.is_area():
                 tags = o.tags
-                if 'building' in tags or o.from_way():
+                isb = 'building' in tags
+                fk = None if isb or 'building:part' in tags else far_area_kind(tags)
+                venue_ok, far_ok = True, False
+                if isb or 'building:part' in tags or o.from_way():
                     loc = next(iter(next(iter(o.outer_rings())))).location
-                    if not near(loc.lon, loc.lat):
+                    venue_ok = near(loc.lon, loc.lat)
+                    far_ok = in_far(loc.lon, loc.lat)
+                    if not venue_ok and not (far_ok and (isb or fk)):
                         continue
-                g = shapely.from_wkb(wkb.create_multipolygon(o), hex=True) if False else \
-                    shapely.from_wkb(bytes.fromhex(wkb.create_multipolygon(o)))
+                hexwkb = wkb.create_multipolygon(o)
+                if isb and far_ok:
+                    far['bld'].append(hexwkb)
+                    far['bld_tags'].append((tags.get('building'), tags.get('height'), tags.get('building:levels'),
+                                            tags.get('name', ''), o.orig_id(), bool(tags.get('historic'))))
+                    if not venue_ok:
+                        continue  # far-only building: stats are computed vectorised in far_prepare
+                g = shapely.from_wkb(hexwkb)
+                if fk:
+                    x0, y0, x1, y1 = g.bounds
+                    if x0 <= FE and x1 >= FW and y0 <= FN and y1 >= FS:
+                        far['areas'].append((g, fk, tags.get('name', ''), o.orig_id()))
+                if not venue_ok:
+                    continue
                 ks = hits(*g.bounds)
                 if not ks:
                     continue
@@ -218,7 +294,13 @@ def extract(pbf, refresh=False):
                 if not ('highway' in tags or 'railway' in tags) or tags.get('area') == 'yes':
                     continue
                 nds = o.nodes
-                if len(nds) < 2 or not any(near(nd.lon, nd.lat) for nd in (nds[0], nds[len(nds) // 2], nds[-1])):
+                if len(nds) < 2:
+                    continue
+                probe = (nds[0], nds[len(nds) // 2], nds[-1])
+                if tags.get('highway') in FAR_ROADS and tags.get('tunnel') not in ('yes',) and \
+                        any(in_far(nd.lon, nd.lat) for nd in probe):
+                    far['roads'].append((shapely.from_wkb(wkb.create_linestring(o)), FAR_ROADS[tags['highway']]))
+                if not any(near(nd.lon, nd.lat) for nd in probe):
                     continue
                 g = shapely.from_wkb(wkb.create_linestring(o))
                 ks = hits(*g.bounds)
@@ -237,9 +319,34 @@ def extract(pbf, refresh=False):
         except (RuntimeError, StopIteration, shapely.errors.GEOSException):
             continue  # broken geometry
     print(f'extracted in {time.time() - t0:.0f}s:',
-          {k: (len(d['areas']), len(d['lines']), len(d['nodes'])) for k, d in data.items()}, flush=True)
+          {k: (len(d['areas']), len(d['lines']), len(d['nodes'])) for k, d in data.items()},
+          f'far: {len(far["bld"]):,} buildings, {len(far["areas"]):,} areas, {len(far["roads"]):,} roads', flush=True)
+    far_out.write_bytes(pickle.dumps(far_prepare(far), protocol=5))
     out.write_bytes(pickle.dumps(data, protocol=5))
     return data
+
+
+def far_prepare(far):
+    """vectorised footprint stats in the far frame (keeps the cache small: numbers, not geometry)"""
+    fr = far_frame()
+    proj = lambda c: np.column_stack(((c[:, 0] - fr.lon0) * fr.kx, -(c[:, 1] - fr.lat0) * fr.kz))
+    g = shapely.transform(shapely.from_wkb(np.array(far['bld'], dtype=object)), proj)
+    cen = shapely.get_coordinates(shapely.centroid(g))
+    mrr = shapely.minimum_rotated_rectangle(g)
+    w, d, rot = np.zeros(len(g)), np.zeros(len(g)), np.zeros(len(g))
+    for i, r in enumerate(mrr):
+        c = shapely.get_coordinates(r)
+        if len(c) < 4:
+            continue
+        e1, e2 = c[1] - c[0], c[2] - c[1]
+        l1, l2 = np.hypot(*e1), np.hypot(*e2)
+        w[i], d[i] = max(l1, l2), min(l1, l2)
+        e = e1 if l1 >= l2 else e2
+        rot[i] = math.atan2(e[1], e[0])
+    return {'x': cen[:, 0], 'z': cen[:, 1], 'area': shapely.area(g), 'w': w, 'd': d, 'rot': rot,
+            'tags': far['bld_tags'],
+            'areas': [(shapely.transform(a, proj), k, nm, i) for a, k, nm, i in far['areas']],
+            'roads': [(shapely.transform(r, proj), v) for r, v in far['roads']]}
 
 
 # ---------------------------------------------------------------- DEM (AWS terrain tiles, terrarium encoding)
@@ -322,38 +429,65 @@ def stable_rand(i):
     return ((i * 2654435761) % 2 ** 32) / 2 ** 32
 
 
-def building_style(t, area, oid):
-    """(height m, kind) from OSM tags, with heuristics when height/levels are missing."""
+LOW_PUBLIC = ('school', 'kindergarten', 'university', 'college', 'church', 'train_station', 'transportation',
+              'government', 'civic', 'public', 'sports_hall', 'stadium')
+
+
+def complex_floors(name, cid):
+    """one storey count per apartment complex, so its blocks read as repeated rows of equal slabs"""
+    if '주공' in (name or '') and stable_rand(cid) < 0.35:
+        return 5  # pre-1990 low-rise 주공
+    return [12, 15, 15, 18, 20, 20, 23, 25, 25, 28, 30, 35][int(stable_rand(cid * 13 + 5) * 12)]
+
+
+def building_style(t, area, oid, ctx=None):
+    """(height m, kind). Tagged height/levels are kept exact; otherwise Seoul heuristics by type, footprint,
+    apartment complex membership (ctx['complex_floors']), commercial landuse and business district (ctx['cbd'])."""
+    ctx = ctx or {}
     b = t.get('building', 'yes')
     r = stable_rand(oid)
     h = length_m(t.get('height'))
     lv = num(t.get('building:levels'))
+    nm = t.get('name', '') or ''
     kind = K_RES
-    if b in ('commercial', 'office', 'retail', 'hotel', 'government', 'public', 'civic', 'hospital', 'university',
-             'college', 'school', 'train_station', 'transportation', 'mall', 'supermarket') or 'shop' in t:
+    if b in ('commercial', 'office', 'retail', 'hotel', 'hospital', 'mall', 'supermarket') + LOW_PUBLIC or 'shop' in t:
         kind = K_OFFICE
     elif b in ('industrial', 'warehouse', 'garage', 'garages', 'shed', 'roof', 'construction', 'service', 'parking',
                'carport', 'hut', 'storage_tank', 'greenhouse', 'kiosk', 'toilets'):
         kind = K_DIM
     if t.get('historic') or t.get('heritage') or b in ('temple', 'shrine', 'pagoda', 'gate', 'castle'):
         kind = K_HERITAGE
+    apt = (b == 'apartments' or APT_NAME.search(nm) or BLOCK_NAME.match(nm)
+           or (ctx.get('complex_floors') is not None and b in ('yes', 'residential')))
+    if apt and kind == K_RES and area >= 200:
+        kind = K_APT
     if h is None and lv:
-        h = lv * 3.3 + 1.0
+        h = lv * (2.9 if kind == K_APT else 3.8 if kind == K_OFFICE else 3.2) + 1.5
     if h is None:
         if kind == K_HERITAGE:
             h = 8 + 4 * r
         elif kind == K_DIM:
             h = 4 + 4 * r
-        elif b == 'apartments':  # Seoul apartment blocks: 12-25 floors, small footprints are villas
-            h = (12 + 13 * r) * 2.9 if area > 350 else (4 + 2 * r) * 3.0
+        elif kind == K_APT:  # 15-35-storey slabs; one storey count per complex, ±2 per block
+            cf = ctx.get('complex_floors') or complex_floors(nm, oid)
+            h = max(5, cf + round((r - 0.5) * 4)) * 2.9 + 2.5
         elif b in ('house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'cabin'):
-            h = 6 + 4 * r
-        elif kind == K_OFFICE:
-            h = (3 + 9 * r) * 3.6 if area > 600 else (3 + 3 * r) * 3.6
-        else:  # 'yes'/residential: Seoul 4-5 floor 다세대/빌라 dominate; bigger footprints a bit taller
-            h = (3 + 3 * r) * 3.0 if area < 600 else (4 + 6 * r) * 3.3
-    if kind == K_RES and h > 70 and b not in ('apartments', 'residential', 'dormitory'):
-        kind = K_OFFICE
+            h = (2 + r) * 3.0
+        elif b in LOW_PUBLIC:
+            h = (3 + 3 * r) * 3.8
+        elif kind == K_OFFICE or (ctx.get('commercial') and area > 400):
+            kind = K_OFFICE
+            fl = (3 + 3 * r if area < 300 else 5 + 7 * r if area < 1000 else 8 + 12 * r if area < 3000
+                  else 4 + 10 * r)  # very large footprints are malls / podiums
+            if ctx.get('cbd') and area > 300:
+                fl = min(45, fl * 1.6 + 5)
+            h = fl * 3.8 + 2
+        else:  # 'yes'/residential low-rise: 다세대·다가구·빌라 3-5 floors (+ pilotis)
+            fl = (3 + round(r) if area < 150 else 4 + round(r * 1.4) if area < 400 else 5 + 3 * r if area < 900
+                  else 4 + 6 * r)
+            h = fl * 2.9 + 1.5
+    if kind == K_RES and h > 45:
+        kind = K_APT if b in ('residential', 'apartments', 'dormitory') else K_OFFICE
     nm = name_of(t)
     for pat, oh, ok in NAME_OVERRIDES:
         if nm.strip() and re.search(pat, nm):
@@ -413,6 +547,26 @@ def lines_of(g):
     if isinstance(g, LineString):
         return [g]
     return [q for p in getattr(g, 'geoms', []) for q in lines_of(p)]
+
+
+def resample_ring(p, m):
+    """m points evenly spaced along the exterior, starting at the east-most vertex (keeps lofted rings aligned)"""
+    c = np.asarray(orient(p, 1.0).exterior.coords)[:-1]
+    k = int(np.argmax(c[:, 0]))
+    ls = LineString(np.vstack([c[k:], c[:k + 1]]))
+    return [ls.interpolate(i / m, normalized=True).coords[0] for i in range(m)]
+
+
+def loft_landmark(g, height, kind, m=128):
+    """organic massing (DDP): vertical walls, then the footprint shrinks smoothly into a rounded roof"""
+    base = max(polys_of(g), key=lambda q: q.area).simplify(1.0)
+    levels, last = [], base
+    for f, off in ((0.0, 0), (0.72, 0), (0.86, -2.5), (0.95, -6), (1.0, -11)):
+        p = base.buffer(off, join_style='round') if off else base
+        p = max(polys_of(p), key=lambda q: q.area) if not p.is_empty else last
+        last = p
+        levels.append({'y': round(f * height, 2), 'ring': [[round(a, 1), round(b, 1)] for a, b in resample_ring(p, m)]})
+    return {'type': 'loft', 'y': 0.0, 'kind': kind, 'height': height, 'levels': levels}
 
 
 # ---------------------------------------------------------------- bake one venue
@@ -503,9 +657,52 @@ def bake_venue(v, raw, hero_raw, dem):
     for g, t, _ in areas:
         if t.get('place') in ('island', 'islet') and re.search('노들섬|Nodeul', name_of(t)):
             island = g
-    bpolys, bh, bk = [], [], []
+    # context for height heuristics: named apartment complexes, commercial landuse
+    complexes = [(g, t.get('name', ''), oid) for g, t, oid in areas
+                 if t.get('landuse') == 'residential' and APT_NAME.search(t.get('name', ''))]
+    ctree = shapely.STRtree([c[0] for c in complexes]) if complexes else None
+    commercial = unary_union([g for g, t, _ in areas if t.get('landuse') in ('commercial', 'retail')] or [Polygon()])
+    shapely.prepare(commercial)
+
+    def context(c):
+        lat, lon = fr.latlon(c.x, c.y)
+        ctx = {'cbd': in_cbd(lat, lon), 'commercial': commercial.contains(c)}
+        if ctree is not None:
+            hit = ctree.query(c, predicate='within')
+            if len(hit):
+                g, nm, cid = complexes[int(hit[0])]
+                ctx['complex_floors'] = complex_floors(nm, cid)
+        return ctx
+
+    # DDP: lofted organic roof instead of an extruded footprint
+    ddp = next((g for g, t, _ in areas if 'building' in t and re.search(r'동대문디자인플라자|Dongdaemun Design Plaza',
+                                                                          name_of(t))), None)
+    if ddp is not None and ddp.centroid.distance(Point(0, 0)) < R:
+        landmarks.append(loft_landmark(ddp, 29.5, K_PANEL))
+        hero_pts.append(ddp.centroid)
+
+    # building:part (tagged 3D parts) replace their outline when they cover most of it
+    parts = []
     for g, t, oid in areas:
-        if 'building' not in t or t.get('building') in ('no', 'construction') or 'building:part' in t:
+        if 'building:part' in t and 'building' not in t and t.get('building:part') != 'no':
+            ph = length_m(t.get('height')) or ((num(t.get('building:levels')) or 0) * 3.8 or None)
+            if ph:
+                mh = length_m(t.get('min_height')) or (num(t.get('building:min_level')) or 0) * 3.8
+                parts.append((g, ph, mh, t, oid))
+    ptree = shapely.STRtree([p[0] for p in parts]) if parts else None
+
+    bpolys, bh, bk, bb = [], [], [], []
+
+    def add_building(g, h, kind, base=0.0):
+        for p in polys_of(g.simplify(0.4)):
+            if p.area >= 12 and h > base:
+                bpolys.append(p)
+                bh.append(h)
+                bk.append(kind)
+                bb.append(base)
+
+    for g, t, oid in areas:
+        if 'building' not in t or t.get('building') in ('no', 'construction'):
             continue
         if t.get('historic') in ('monument', 'memorial') or t.get('layer', '0').startswith('-'):
             continue  # statues/plinths and underground halls (e.g. 세종이야기 under 광화문광장)
@@ -514,20 +711,48 @@ def bake_venue(v, raw, hero_raw, dem):
             continue
         if any(g.distance(p) < 8 for p in hero_pts) and g.area > 150:
             continue
-        h, kind = building_style(t, g.area, oid)
-        if island is not None and island.contains(c) and kind in (K_RES, K_OFFICE, K_DIM):
+        if ddp is not None and ddp.buffer(5).contains(c):
+            continue
+        h, kind = building_style(t, g.area, oid, context(c))
+        if island is not None and island.contains(c) and kind in (K_RES, K_APT, K_OFFICE, K_DIM):
             kind = K_CULTURE
         if kind != K_HERITAGE and water.contains(c):
             kind = K_MEDIA  # floating structures (세빛섬 etc.) carry LED facades
-        for p in polys_of(g.simplify(0.4)):
-            if p.area < 12:
+        if ptree is not None:
+            idx = [int(i) for i in ptree.query(g, predicate='intersects') if parts[int(i)][0].centroid.within(g)]
+            if idx and sum(parts[i][0].area for i in idx) >= 0.5 * g.area:
+                for i in idx:
+                    pg, ph, mh, pt, pid = parts[i]
+                    add_building(pg, ph, kind if kind not in (K_RES, K_APT) else K_OFFICE, mh)
                 continue
-            bpolys.append(p)
-            bh.append(h)
-            bk.append(kind)
+        add_building(g, h, kind)
     buildings = encode_polys(bpolys)
     buildings['height'] = b64(np.round(np.asarray(bh) / Q), '<u2')
+    buildings['base'] = b64(np.round(np.asarray(bb) / Q), '<u2')
     buildings['kind'] = b64(bk, 'u1')
+
+    # trees: dense in woods/forest, scattered in parks; none on water or under buildings
+    woods = unary_union([g for g, t, _ in areas if t.get('natural') == 'wood' or t.get('landuse') == 'forest']
+                        or [Polygon()]).buffer(0).intersection(circle)
+    parks = unary_union([g for g, t, _ in areas if t.get('leisure') in ('park', 'garden', 'nature_reserve')
+                         or t.get('landuse') in ('cemetery', 'recreation_ground', 'village_green')]
+                        or [Polygon()]).buffer(0).intersection(circle)
+    open_ground = unary_union([g for g, t, _ in areas if t.get('landuse') in ('grass', 'meadow', 'village_green')
+                               or t.get('leisure') in ('pitch', 'playground', 'golf_course', 'stadium', 'track',
+                                                       'sports_centre')
+                               or t.get('natural') in ('grassland', 'heath', 'sand', 'beach')
+                               or t.get('place') == 'square' or t.get('highway') == 'pedestrian']
+                              or [Polygon()]).buffer(0).intersection(circle)
+    for geom in (woods, parks, open_ground):
+        shapely.prepare(geom)
+    px, pz = X.ravel(), Z.ravel()
+    tmask = np.where(shapely.contains_xy(woods, px, pz), 255, np.where(shapely.contains_xy(parks, px, pz), 110, 0))
+    tmask[shapely.contains_xy(open_ground, px, pz) & (tmask < 255)] = 0  # lawns, pitches, plazas stay open
+    tmask[wmask > 0] = 0
+    if bpolys:
+        hit = shapely.STRtree(bpolys).query(shapely.points(px, pz), predicate='within')[0]
+        tmask[hit] = 0
+    landcover['trees'] = b64(tmask.astype(np.uint8), 'u1')
 
     # -- roads & bridges
     shapely.prepare(water)
@@ -602,12 +827,6 @@ def bake_venue(v, raw, hero_raw, dem):
                               'b': [round(b[0], 1), round(b[1], 1)], 'y': round(deck - 1, 1),
                               'width': round(float(wv), 1)})
 
-    # far Namsan silhouette under a far N Seoul Tower
-    for f in far:
-        if f['type'] == 'nSeoulTower':
-            far.append({'type': 'hill', 'x': f['x'], 'z': f['z'], 'y': 0.0, 'height': f['y'], 'sigma': 520.0})
-            break
-
     # -- venue metadata
     sx, sz = fr.xz(*v['show'])
     show_origin = [round(sx, 1), round(float(ground(sx, sz)) + v.get('show_agl', 0.0), 1), round(sz, 1)]
@@ -664,6 +883,102 @@ def line_of_sight(polys, heights, eye, target):
         if h > y0 + (ty - y0) * d / total:
             hits.append((h, d))
     return min(hits, key=lambda t: t[1]) if hits else None
+
+
+# ---------------------------------------------------------------- Seoul-wide far field (shared file)
+def bake_far():
+    """far/seoul-far.json + .webp: tall-building blocks, DEM mountain ring, city-light raster (see VENUE_FORMAT.md)"""
+    from PIL import Image, ImageDraw
+    far = pickle.loads((CACHE / 'far.pkl').read_bytes())
+    fr, H, N = far_frame(), FAR_HALF, FAR_RASTER
+    t0 = time.time()
+    n = len(far['x'])
+    pts = shapely.points(far['x'], far['z'])
+    comp = [(g, nm, i) for g, k, nm, i in far['areas'] if k == 'complex']
+    cidx = np.full(n, -1)
+    if comp:
+        a, b = shapely.STRtree([c[0] for c in comp]).query(pts, predicate='within')
+        cidx[a] = b
+    comm = [g for g, k, _, _ in far['areas'] if k == 'commercial']
+    incomm = np.zeros(n, bool)
+    if comm:
+        incomm[shapely.STRtree(comm).query(pts, predicate='within')[0]] = True
+    lat, lon = fr.latlon(far['x'], far['z'])
+    hs, ks = np.zeros(n), np.zeros(n, np.uint8)
+    for i, (b, ht, lv, nm, oid, hist) in enumerate(far['tags']):
+        t = {'building': b or 'yes'}
+        for key, val in (('height', ht), ('building:levels', lv), ('name', nm), ('historic', 'yes' if hist else None)):
+            if val:
+                t[key] = val
+        ctx = {'cbd': in_cbd(lat[i], lon[i]), 'commercial': bool(incomm[i])}
+        if cidx[i] >= 0:
+            ctx['complex_floors'] = complex_floors(comp[cidx[i]][1], comp[cidx[i]][2])
+        hs[i], ks[i] = building_style(t, far['area'][i], oid, ctx)
+    print(f'far: heights for {n:,} buildings in {time.time() - t0:.0f}s', flush=True)
+
+    # raster - R: lit floor area, G: major roads, B: water / forest / park
+    px = 2 * H / N
+    col, row = ((far['x'] + H) / px).astype(int), ((far['z'] + H) / px).astype(int)
+    ok = (col >= 0) & (col < N) & (row >= 0) & (row < N)
+    lit = np.where(ks == K_DIM, 0.3, 1.0) * far['area'] * np.maximum(1, hs / 3.0)
+    fa = np.zeros((N, N))
+    np.add.at(fa, (row[ok], col[ok]), lit[ok])
+    red = (255 * (1 - np.exp(-blur(fa, 0.6) / 2500))).astype(np.uint8)
+    to_px = lambda c: [((x + H) / px, (z + H) / px) for x, z in c]
+    gimg = Image.new('L', (N, N), 0)
+    gd = ImageDraw.Draw(gimg)
+    for line, val in sorted(far['roads'], key=lambda r: r[1]):
+        for ln in lines_of(line):
+            gd.line(to_px(ln.coords), fill=val, width=2 if val >= 230 else 1)
+    masks = {}
+    for kind in ('park', 'forest', 'water'):
+        img = Image.new('L', (N, N), 0)
+        d = ImageDraw.Draw(img)
+        for g, k, _, _ in far['areas']:
+            if k != kind:
+                continue
+            for p in polys_of(g.simplify(px * 0.5)):
+                if len(p.exterior.coords) > 2:
+                    d.polygon(to_px(p.exterior.coords), fill=255)
+                for r in p.interiors:
+                    if len(r.coords) > 2:
+                        d.polygon(to_px(r.coords), fill=0)
+        masks[kind] = np.asarray(img) > 127
+    blue = np.where(masks['water'], 255, np.where(masks['forest'], 150, np.where(masks['park'], 80, 0))).astype(np.uint8)
+    (OUT / 'far').mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.dstack([red, np.asarray(gimg), blue])).save(OUT / 'far' / 'seoul-far.webp', 'WEBP',
+                                                                         lossless=True, method=6)
+
+    # DEM mountain ring (absolute metres ASL; venues subtract their elevation0)
+    nd = FAR_DEM_N
+    xs = np.linspace(-H, H, nd)
+    Xg, Zg = np.meshgrid(xs, xs)
+    dlat, dlon = fr.latlon(Xg.ravel(), Zg.ravel())
+    hd = blur(dem_sampler(12)(dlat, dlon).reshape(nd, nd), 0.8)
+
+    # tall buildings as instanced blocks (hero landmarks are drawn procedurally)
+    sel = (hs >= FAR_MIN_H) & ok
+    for h in HEROES.values():
+        hx, hz = fr.xz(h['lat'], h['lon'])
+        sel &= np.hypot(far['x'] - hx, far['z'] - hz) > 80
+    idx = np.where(sel)[0]
+    rot = np.round((np.mod(far['rot'][idx], math.pi) / math.pi) * 256) % 256
+    data = {
+        'format': 'aerolume-far', 'version': 1, 'center': {'lat': FAR_CENTER[0], 'lon': FAR_CENTER[1]}, 'half': H,
+        'attribution': ATTRIBUTION, 'baked': time.strftime('%Y-%m-%d'),
+        'raster': {'file': 'seoul-far.webp', 'n': N},
+        'dem': {'n': nd, 'h': b64(np.round(hd), '<i2')},
+        'buildings': {'count': int(len(idx)), 'unit': 2.0,
+                      'x': b64(np.round(far['x'][idx] / 2), '<i2'), 'z': b64(np.round(far['z'][idx] / 2), '<i2'),
+                      'w': b64(np.clip(np.round(far['w'][idx]), 4, 250), 'u1'),
+                      'd': b64(np.clip(np.round(far['d'][idx]), 4, 250), 'u1'),
+                      'rot': b64(rot, 'u1'), 'h': b64(np.clip(np.round(hs[idx] / 2), 1, 255), 'u1'),
+                      'kind': b64(ks[idx], 'u1')},
+    }
+    p = OUT / 'far' / 'seoul-far.json'
+    p.write_text(json.dumps(data, separators=(',', ':')), 'utf-8')
+    print(f'far: {len(idx):,} blocks, json {p.stat().st_size / 1e6:.2f} MB, raster '
+          f'{(OUT / "far" / "seoul-far.webp").stat().st_size / 1e6:.2f} MB in {time.time() - t0:.0f}s', flush=True)
 
 
 # ---------------------------------------------------------------- airspace notes (reference only)
@@ -737,6 +1052,10 @@ def main():
     raw_all = extract(pbf, a.refresh)
     if a.cmd == 'find':
         return find(raw_all, a.pattern)
+    if a.cmd == 'far' or not a.only or not (OUT / 'far' / 'seoul-far.json').exists():
+        bake_far()
+        if a.cmd == 'far':
+            return
     dem = dem_sampler()
     hero_raw = {k: raw_all['hero:' + k] for k in HEROES}
     OUT.mkdir(parents=True, exist_ok=True)
@@ -754,6 +1073,8 @@ def main():
     order = [v['id'] for v in VENUES]
     idx = [index[k] for k in order if k in index]
     idx_path.write_text(json.dumps(idx, ensure_ascii=False, indent=1), 'utf-8')
+    # launch/show sites (showSites, bakedShowOrigin) are derived from the baked files: keep them in sync
+    subprocess.run([sys.executable, str(HERE / 'sites.py'), str(OUT)], check=True)
 
 
 if __name__ == '__main__':

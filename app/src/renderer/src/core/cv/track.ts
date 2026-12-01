@@ -5,6 +5,7 @@
 
 import type { ShapeSequence, ShapeTarget } from '../../../../shared/types'
 import { blur, toGray, type Img, type Mask } from './raster'
+import { lineTarget, type Lines } from './lines'
 import { maskBox, sampleTarget, unionBox, type Sampled } from './target'
 
 export interface Level {
@@ -265,6 +266,8 @@ export interface SeqFrame {
   img: Img
   mask: Mask
   depth?: Float32Array | Uint8Array | null
+  /** line-art frames: strokes to sample instead of the mask */
+  lines?: Lines | null
 }
 
 /**
@@ -275,7 +278,6 @@ export function buildSequence(
   frames: SeqFrame[],
   o: {
     maxPoints?: number
-    lines?: boolean
     smooth?: boolean
     meta: ShapeTarget['meta']
     onProgress?: (p: number) => void
@@ -283,19 +285,23 @@ export function buildSequence(
 ): ShapeSequence {
   if (!frames.length) return { frames: [], tracks: [] }
   const { width: w, height: h } = frames[0].img
+  // thin strokes would be erased by a majority vote, so line art skips mask smoothing
+  const strokes = frames.some((f) => f.lines)
   const masks =
-    o.smooth === false ? frames.map((f) => f.mask) : temporalMajority(frames.map((f) => f.mask))
-  const box = unionBox(masks.map((m) => maskBox(m, w, h)))
-  const areas = masks.map((m) => m.reduce((s, v) => s + (v ? 1 : 0), 0))
+    o.smooth === false || strokes
+      ? frames.map((f) => f.mask)
+      : temporalMajority(frames.map((f) => f.mask))
+  const shapes = frames.map((f, i) => f.lines?.skeleton ?? masks[i])
+  const box = unionBox(shapes.map((m) => maskBox(m, w, h)))
+  const areas = shapes.map((m) => m.reduce((s, v) => s + (v ? 1 : 0), 0))
   const big = areas.indexOf(Math.max(...areas))
-  const base = { maxPoints: o.maxPoints ?? 5000, lines: o.lines, box, meta: o.meta }
-  const spacing = sampleTarget(frames[big].img, masks[big], {
-    ...base,
-    depth: frames[big].depth
-  }).spacing
-  const sampled: Sampled[] = frames.map((f, i) =>
-    sampleTarget(f.img, masks[i], { ...base, depth: f.depth, spacing })
-  )
+  const sample = (i: number, spacing?: number): Sampled => {
+    const f = frames[i]
+    const opts = { maxPoints: o.maxPoints ?? 5000, box, meta: o.meta, depth: f.depth, spacing }
+    return f.lines ? lineTarget(f.img, f.lines, opts) : sampleTarget(f.img, masks[i], opts)
+  }
+  const spacing = sample(big).spacing
+  const sampled = frames.map((_, i) => sample(i, spacing))
 
   const maps: Int32Array[] = []
   let prev = buildPyramid(toGray(frames[0].img), w, h)

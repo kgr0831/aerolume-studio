@@ -1,8 +1,9 @@
 // Model registry (pure data, safe to import on the main thread). Ids/sizes/licenses verified on huggingface.co
 // 2026-12-01; device support measured in Electron 44 (see docs/research/CV_FRONTIER_RESEARCH.md §5).
 
-export type ModelKey = 'sam' | 'depth' | 'birefnet' | 'depth-hq-nc'
-export type ModelTask = 'background-removal' | 'depth-estimation' | 'mask-generation'
+export type ModelKey = 'sam' | 'depth' | 'lines' | 'birefnet' | 'depth-hq-nc'
+export type ModelTask =
+  'background-removal' | 'depth-estimation' | 'mask-generation' | 'line-drawing'
 
 export interface ModelSpec {
   key: ModelKey
@@ -14,6 +15,10 @@ export interface ModelSpec {
   /** dtype per device; null = do not try that device */
   dtype: { webgpu: string | null; wasm: string | null }
   sizeMB: { webgpu: number; wasm: number }
+  /** raw ONNX file in the repo (models run with onnxruntime-web directly, not transformers.js) */
+  file?: string
+  /** SHA-256 of `file`, checked after download */
+  sha256?: string
   note?: string
 }
 
@@ -37,6 +42,19 @@ export const MODELS: Record<ModelKey, ModelSpec> = {
     commercial: true,
     dtype: { webgpu: 'fp16', wasm: 'q8' },
     sizeMB: { webgpu: 50, wasm: 27 }
+  },
+  // Informative Drawings "contour" (Chan, Durand, Isola, CVPR 2022; MIT): photo -> clean line drawing for 'lineart'.
+  // Inked illustrations do not need it (classical ink extraction is exact); photos do.
+  lines: {
+    key: 'lines',
+    id: 'ipsilondev/informative-drawings-onnx',
+    task: 'line-drawing',
+    license: 'MIT',
+    commercial: true,
+    dtype: { webgpu: 'fp16', wasm: 'fp16' },
+    sizeMB: { webgpu: 8.6, wasm: 8.6 },
+    file: 'contour.onnx',
+    sha256: 'df4e518f3a958d2eba69cbc4e1fea63d3b0feb57f6aa4f8315a7575efcbc5e11'
   },
   // BiRefNet-lite (dichotomous segmentation). Opt-in: models: { subject: 'birefnet' }.
   birefnet: {

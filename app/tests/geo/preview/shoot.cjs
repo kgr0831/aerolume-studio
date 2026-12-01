@@ -7,10 +7,12 @@ const [outDir, ...shots] = process.argv
   .slice(2)
   .filter((a) => !a.startsWith('-') && !a.endsWith('shoot.cjs') && a !== '.')
 app.commandLine.appendSwitch('ignore-gpu-blocklist')
+if (process.env.SCALE) app.commandLine.appendSwitch('force-device-scale-factor', process.env.SCALE)
+app.commandLine.appendSwitch('force_high_performance_gpu') // laptops: measure on the discrete GPU
 app.setPath('userData', path.join(require('os').tmpdir(), 'aerolume-venue-shoot'))
 app.whenReady().then(async () => {
   for (const s of shots) {
-    const [venue, vp] = s.split(':')
+    const [venue, vp, extra] = s.split(':') // venue:viewpoint[:extra query, e.g. cam=x,y,z&look=x,y,z&quality=low]
     const w = new BrowserWindow({
       width: 1280,
       height: 720,
@@ -29,7 +31,7 @@ app.whenReady().then(async () => {
       })
       setTimeout(res, 30000)
     })
-    await w.loadURL(`http://localhost:5199/?venue=${venue}&vp=${vp}`)
+    await w.loadURL(`http://localhost:5199/?venue=${venue}&vp=${vp}${extra ? '&' + extra : ''}`)
     await ready
     await new Promise((r) => setTimeout(r, 4500))
     const img = await w.webContents.capturePage()

@@ -7,6 +7,8 @@
 ## 0. 요약
 
 - **기본 앱 내 스택(실측 검증 완료)**: SAM 2.1 Hiera-Tiny(Apache-2.0) — 클릭 분할 + **자동 박스 프롬프트로 피사체 분할** · Depth Anything V2 Small(Apache-2.0, 단안 깊이) · 고전 피라미드 Lucas–Kanade(영상 대응) · 고전 파이프라인(Otsu/적응 임계값·모폴로지·연결요소·Suzuki–Abe·Douglas–Peucker, 모델 없음).
+- **선 따기(라인아트, 2026-12 추가)**: 사용자가 원하는 것은 분할이 아니라 *그림의 선을 드론이 그리는 것*. 잉크 선이 있는 일러스트(애니·만화·로고)는 **모델 없이** 블랙 톱햇(어두운 가는 구조) + 잉크가 어두운 면과 붙은 경계 → 히스테리시스 → Zhang–Suen 세선화 → 가지 제거 → 교차수(crossing number) 그래프 추적으로 **열린/닫힌 폴리라인**을 얻고 호 길이 등간격으로 샘플한다(채움 점 없음). 사진은 학습형 **Informative Drawings `contour`**(MIT, 8.6 MB)로 선화를 만든 뒤 같은 후처리. `auto`는 일러스트(팔레트 집중 + 평탄 + 잉크 비율)를 감지하면 라인아트로 간다.
+- **"sam unavailable: Failed t…" 원인(재현됨)**: transformers.js가 ORT 런타임(wasm+glue)을 **cdn.jsdelivr.net**에서 받도록 설정한다. 그 요청이 실패하면 SAM·깊이 등 *모든* 모델이 함께 실패했고, 네트워크 오류를 장치 고장으로 오인해 WebGPU/WASM을 모두 "broken" 처리 → 같은 분석에서 깊이도 시도조차 안 됨(= "평면"). 수정: 프로덕션 번들에 이미 들어 있는 ORT wasm 사용(CDN 요청 0건 확인), 네트워크 오류는 장치 탓으로 돌리지 않음, 원문 오류 대신 짧은 한국어 사유 `meta.warning`.
 - **원래 1순위였던 DIS 모델(BiRefNet-lite, BEN2)은 지금 앱 안에서 못 돈다**: ORT-web 1.31(WebGPU EP)이 셰이더당 스토리지 버퍼 17개를 요구하는데 Dawn 한도가 16개(내장·외장 GPU 모두), WASM에서는 1024² 활성값이 wasm32 4 GB 힙을 넘는다(`std::bad_alloc`). 레지스트리에 옵트인(`models: { subject: 'birefnet' }`)으로만 남기고, 네이티브 ONNX Runtime 사이드카를 로드맵에 올렸다.
 - **SAM은 살리언시 모델이 아니다**: 사진에서는 박스 프롬프트가 피사체를 잘 주지만, 단색 배경 그래픽(로고·도형)에서는 배경을 고른다. 그래서 `pickSubject()`가 (1) 프레임 테두리 50% 이상을 덮는 후보를 버리고 (2) 단색 배경이면 classic 마스크와 IoU ≥ 0.5일 때만 SAM을 채택한다 — 순수 함수로 단위 테스트됨.
 - **프런티어지만 기본값에서 뺀 것**: SAM 3/3.1(개념 텍스트 프롬프트, SAM License·게이트·인코더 ~1 GB), Depth Anything 3(any-view, ONNX는 있으나 transformers.js 전처리 미지원), MoGe-2/3(메트릭 포인트맵, 커스텀 러너 필요), CoTracker3(CC-BY-NC), TAPNext/SEA-RAFT/MEMFOF(공식 ONNX 없음), VGGT/π³/MapAnything/AnySplat(장소 3D 복원, 서버 GPU급).
@@ -72,14 +74,16 @@
 | [MEMFOF](https://arxiv.org/abs/2506.23151) (ICCV 2025) | 2025 | 3프레임 플로, 1080p 2.09 GB | 고해상도 플로 | 아니오 | 리포 확인 필요 | — |
 | **피라미드 Lucas–Kanade (Bouguet)** | 고전 | 희소 추적 | 모델 없이 즉시, 결정적 | **예(구현됨)** | — | FB 검사 + 모멘트 폴백 |
 
-### 2.5 엣지 / 선화 / 벡터화
+### 2.5 선화 추출 / 엣지 (라인아트 쇼)
 
-| 방법 | 연도 | 과제 | 앱 내? | 라이선스 | 비고 |
-| --- | --- | --- | --- | --- | --- |
-| [TEED](https://arxiv.org/abs/2308.06468) (ICCVW 2023) | 2023 | 58K 파라미터 엣지 검출 | 변환 필요(커뮤니티 ONNX 미검증) | 코드 MIT, 학습셋 BIPED 비상업 주의 | 차기 라인아트 후보 |
-| DexiNed / LDC | 2020–22 | 학습 엣지 | OpenCV zoo ONNX(`opencv/edge_detection_dexined`) | 리포 확인 | — |
-| Informative Drawings (선화 생성) | 2022 | 사진→선화 | 커뮤니티 ONNX | 리포 확인 | 스타일 선화 |
-| **Canny (구현됨)** | 고전 | 엣지 | **예** | — | Otsu 자동 임계값 + 히스테리시스, 피사체 마스크 안으로 제한 |
+| 방법 | 연도 | 과제 | 앱 내? | 라이선스 | 모델 id / 크기 | 비고 |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Informative Drawings](https://github.com/carolineec/informative-drawings) (Chan·Durand·Isola, CVPR 2022) | 2022 | 사진 → 선화(contour / anime / opensketch 스타일) | **예(실측)** — onnxruntime-web 1.31.1 WebGPU, RTX 5060 2.0 s(다운로드 포함), Node CPU 1.5 s | MIT(코드·가중치) | [`ipsilondev/informative-drawings-onnx`](https://huggingface.co/ipsilondev/informative-drawings-onnx) `contour.onnx` fp16 가중치·fp32 입출력 8.6 MB, 동적 H·W(8의 배수). SHA-256 `df4e518f…` 확인 | **채택(사진 라인아트)**. 동일 해시의 독립 변환본 [`hironow/informative-drawings-anime-ONNX`](https://huggingface.co/hironow/informative-drawings-anime-ONNX)(MIT) 존재 |
+| 같은 모델 `anime` 스타일 | 2022 | 사진/그림 → 애니풍 선화 | 예 | MIT | 위 리포 `anime.onnx` 8.6 MB | 잉크 일러스트에는 해칭·이중선이 생겨 고전 잉크 추적보다 못함(Wikipe-tan 비교) |
+| [MangaLineExtraction](https://huggingface.co/hironow/MangaLineExtraction-ONNX) (ljsabc) | 2017 | 만화 스크린톤 제거·구조선 | 가능(미채택) | MIT | `hironow/MangaLineExtraction-ONNX` fp16 86 MB | 스크린톤 원고용 후보 |
+| [TEED](https://arxiv.org/abs/2308.06468) (ICCVW 2023) | 2023 | 58K 파라미터 엣지 | 가능(미채택) | 코드 MIT, 가중치는 BIPED 폴더(학습셋 비상업 조건 불명확) | [`Shaboomi/teed-onnx`](https://huggingface.co/Shaboomi/teed-onnx) 0.2 MB | 엣지(윤곽) 검출기 — 선화가 아님 |
+| ControlNet `lineart_anime` 주석기 | 2023 | 애니 선화 | 아니오(.pth, ONNX 없음) | `lllyasviel/Annotators` "other" | — | — |
+| **고전 잉크 추적(구현)** | — | 잉크 선 = 블랙 톱햇 + 어두운 면 경계 | **예, 모델 없음** | — | — | Wikipe-tan 541×1024: 193 폴리라인, 0.3 s. **채택(일러스트·로고)** |
 
 ### 2.6 장소 3D 복원 (노들섬 등 사진 → 3DGS, 옵션 파이프라인)
 
@@ -102,6 +106,7 @@
 | 클릭 분할(`prompt`) | **SAM 2.1 Hiera-Tiny** WebGPU fp16 78 MB / WASM fp32 156 MB | Apache-2.0, transformers.js `Sam2Model`, 이미지 임베딩 캐시로 두 번째 클릭부터 디코더만(실측 120–175 ms) | EdgeTAM(20 MB), SAM 3 tracker(q4f16 296 MB, SAM License) |
 | 피사체(`subject`, `auto`) | **같은 SAM 2.1 + 3% 안쪽 전체 박스 프롬프트 → `pickSubject()`** | 모델 하나로 두 역할(다운로드 78 MB). 사진에서 매팅급 실루엣(인물 사진 실측), 그래픽은 classic로 라우팅 | BiRefNet-lite/BEN2(MIT) — ORT-web 수정 또는 네이티브 사이드카 후 `models.ts` 한 줄 |
 | 깊이(`depth: true`) | **Depth Anything V2 Small** WebGPU fp16 50 MB / WASM q8 27 MB | 상용 가능한 유일한 DA2 크기, 파이프라인 지원, WebGPU 웜 64 ms(RTX 5060) | NC 옵트인 `depth-hq-nc`(DA2 Base), 차기: DA3-Small(Apache) 커스텀 러너, MoGe-2 ViT-S(MIT) |
+| 라인아트(`lineart`, `auto`의 일러스트) | **고전 잉크 추적**(일러스트) / **Informative Drawings `contour`**(사진, onnxruntime-web, 8.6 MB) | 잉크 선은 모델 없이 정확히 따는 것이 최선(실측 비교). 사진은 학습형 선화가 압도적. 출력: 획 위 점만(w = 0.4–1 획 세기, 색 = 선이 감싸는 면의 색), `contours` = 획 폴리라인 | `lineDetail` 0..1 슬라이더 |
 | 영상 대응 | **피라미드 LK + 전후방 검사 + 마스크 모멘트 폴백 + 탐욕 1:1 연관** | 상용 가능한 학습 트래커가 ONNX로 없음(CoTracker3 NC, TAPNext/SEA-RAFT ONNX 없음). 결정적·오프라인 | SEA-RAFT ONNX 변환 → `track.ts`의 `predict()`만 교체 |
 | 시간 평활 | 3프레임 다수결 마스크 + 트랙 따라 z 3탭 평활 + 공통 정규화 박스·격자 간격 | 프레임 깜박임·깊이 떨림이 드론쇼에서 가장 눈에 띔 | — |
 | classic(항상) | 배경색 거리 Otsu / Bradley 적응 임계값, 열기·닫기, 연결요소(모든 유의 부품 유지), 핀홀 채우기, Suzuki–Abe 윤곽 계층, Douglas–Peucker, Canny | C 엔진(`engine/src/cv`)의 아이디어를 TS로 이식·확장(가장 큰 부품만 → 모든 글자·구멍 유지, 극성 자동) | — |
@@ -129,10 +134,13 @@
 | Electron WebGPU(실제 `runtime.ts`) | 숨김 BrowserWindow, 기본 GPU / `force_high_performance_gpu` | AMD 내장: 사진 subject+깊이 첫 4.1 s / 웜 **886 ms**, 클릭 174 ms. RTX 5060: 첫 1.4 s / 웜 **230 ms**, 클릭 121 ms. 정사각형 IoU 1.0, 워커 재활용 불필요 |
 | **빌드된 앱 번들**(Vite 기본 워커 설정, 실제 `index.ts` → 모듈 워커) | Electron, RTX 5060 | `cvCapabilities` 정상, `textToTarget('드론 쇼 2026')` 68 ms·17,079점·윤곽 12, `preloadModels` 진행률, `auto`+깊이 482 ms, 클릭 137 ms, 라인아트 204 ms, 중단 → `AbortError`, `analyzeVideo(motion.mp4, 20프레임)` 2.6 s·트랙 1,065개 전부 전 구간 |
 | 모델별 호환(Electron) | 모델·장치별 단독 프로세스 | SAM 2.1 tiny: WebGPU ✓(내장·외장), WASM ✓(10 s). DA2 Small: WebGPU ✓, WASM ✓. **BiRefNet-lite: WebGPU ✗**(스토리지 버퍼 17 > 16, 그래프 최적화 끄기·fp32·ORT-web 1.31.1 단독 모두 동일), **WASM ✗**(fp32·fp16 모두 bad_alloc). **BEN2: WebGPU ✗**(BufferManager 버퍼 생성 실패) |
+| **원인 재현·수정** | 빌드 번들, Electron `webRequest`로 cdn.jsdelivr.net 차단 + 빈 프로필 | 수정 전: `subject:classic (sam unavailable: no available backend found … Failed to fetch dynamically imported module …jsdelivr…/ort-wasm-simd-threaded.asyncify.mjs; depth unavailable: … no usable device)`. 수정 후: CDN 요청 0건, `subject:subject+depth` WebGPU 정상, 라인아트 학습 모델 정상 |
+| 라인아트(실제 앱) | `npx electron-vite build` + `AEROLUME_SNAPSHOT_*`, Create에 Wikipe-tan(CC BY-SA 3.0, 회색 배경) 투입 | `auto` → `auto:ink+depth`, 후보점 8,251·폴리라인 193·채움 점 0, 편대 화면에서 300대가 선을 따라 배치(최소 간격 4.17 m) |
 | 캐시·오프라인 | Electron `file://` | `isSecureContext=true`, Cache API 동작 → 모델 재시작 후 유지. Vite가 ORT wasm(26 MB)을 번들 자산으로 내보냄 → 런타임은 CDN 불필요, 모델만 최초 1회 다운로드 |
 
 **조치/권고(다른 담당 영역)**
 - 메인 프로세스: `app.commandLine.appendSwitch('force_high_performance_gpu')` — 듀얼 GPU 노트북에서 Chromium은 `powerPreference`를 무시하고 내장 GPU를 고른다(실측: 4배 느림).
+- 번들에 ORT wasm이 두 개(transformers 내장 1.31.0-dev + 선화용 onnxruntime-web 1.31.1, 각 ~27 MB) 들어간다. transformers.js가 내부 ORT를 공개하지 않아서이며, 공개 API만 쓰는 대가로 감수(설치본 +27 MB).
 - CSP는 이미 `huggingface.co`, `*.hf.co`, `cdn.jsdelivr.net`, `wasm-unsafe-eval`, `worker-src 'self' blob:`을 허용 — 그대로 유지 필요.
 
 ## 6. 로드맵 — 서버/오프라인 도구가 필요한 것

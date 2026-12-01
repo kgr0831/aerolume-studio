@@ -316,8 +316,11 @@ export function edgeStrength(img: Img): Float32Array {
 
 /** Canny edges (blur, Sobel, non-max suppression, hysteresis). Thresholds auto from Otsu on magnitude. */
 export function canny(img: Img, sigma = 1.2): Mask {
-  const { width: w, height: h } = img
-  const { mag, gx, gy } = sobel(blur(toGray(img), w, h, sigma), w, h)
+  return cannyGray(toGray(img), img.width, img.height, sigma)
+}
+
+export function cannyGray(gray: Float32Array, w: number, h: number, sigma = 1.2): Mask {
+  const { mag, gx, gy } = sobel(blur(gray, w, h, sigma), w, h)
   const max = mag.reduce((a, b) => Math.max(a, b), 0) || 1
   const scaled = new Float32Array(mag.length)
   for (let i = 0; i < mag.length; i++) scaled[i] = (mag[i] / max) * 255

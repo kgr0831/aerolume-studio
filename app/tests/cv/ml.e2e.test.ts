@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { RawImage } from '@huggingface/transformers'
 import { capabilities, segment } from '../../src/renderer/src/core/cv/runtime'
+import { lineTarget } from '../../src/renderer/src/core/cv/lines'
 import { segmentClassic, sampleTarget } from '../../src/renderer/src/core/cv/target'
 import type { Img } from '../../src/renderer/src/core/cv/raster'
 
@@ -110,10 +111,32 @@ describe.skipIf(!process.env.CV_E2E)('CV models (real download + inference)', ()
   it('models without a CPU/WASM build fall back to classic and say why', async () => {
     const img = await load(SQUARE)
     const s = await segment(img, { pipeline: 'subject', models: { subject: 'birefnet' } }, noop)
-    log('birefnet (no wasm build):', s.meta.pipeline)
+    log('birefnet (no wasm build):', s.meta.pipeline, '|', s.meta.warning)
     expect(s.meta.device).toBe('classic')
-    expect(s.meta.pipeline).toMatch(/^subject:classic \(birefnet unavailable: .*no usable device/)
+    expect(s.meta.pipeline).toBe('subject:classic')
+    expect(s.meta.warning).toBe(
+      '피사체 모델: 이 PC에서 실행할 수 없는 모델입니다 (고전 방식으로 처리)'
+    )
   })
+
+  it('lineart on a photo: Informative Drawings line map -> stroke polylines (no fill)', async () => {
+    const img = await load(`${DOCS}portrait-of-woman_small.jpg`)
+    const s = await segment(img, { pipeline: 'lineart', lineDetail: 0.5 }, noop)
+    const { target } = lineTarget(img, s.lines!, { maxPoints: 5000, meta: s.meta })
+    log(
+      'photo lineart:',
+      s.meta.pipeline,
+      `${s.meta.ms.toFixed(0)}ms`,
+      `polylines=${s.lines!.polylines.length}`,
+      `points=${target.points.length}`
+    )
+    expect(s.meta.pipeline).toBe('lineart:lines')
+    expect(s.meta.models).toEqual(['ipsilondev/informative-drawings-onnx'])
+    expect(s.meta.warning).toBeUndefined()
+    expect(s.lines!.polylines.length).toBeGreaterThan(20)
+    expect(target.points.length).toBeGreaterThan(1000)
+    expect(target.points.every((p) => p.w >= 0.4)).toBe(true)
+  }, 1_200_000)
 
   it('non-commercial weights are refused without the opt-in flag', async () => {
     const img = await load(SQUARE)

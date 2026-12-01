@@ -41,6 +41,8 @@ interface State {
   id: string
   name: string
   venueId: string
+  /** launch/show sites used at the venue (several = simultaneous multi-site show); empty = venue default */
+  siteIds: string[]
   droneCount: number
   limits: DroneLimits
   box: ShowBox
@@ -60,7 +62,7 @@ interface State {
 
   go: (s: Screen) => void
   newProject: (name?: string) => void
-  set: (p: Partial<Pick<State, 'name' | 'venueId' | 'droneCount' | 'limits' | 'box'>>) => void
+  set: (p: Partial<Pick<State, 'name' | 'venueId' | 'siteIds' | 'droneCount' | 'limits' | 'box'>>) => void
   addKeyframe: (k: Omit<Keyframe, 'id' | 'hold' | 'mode'> & Partial<Pick<Keyframe, 'hold' | 'mode'>>) => void
   updateKeyframe: (i: number, k: Partial<Keyframe>) => void
   removeKeyframe: (i: number) => void
@@ -91,6 +93,7 @@ export const useStudio = create<State>((set, get) => ({
   id: uid(),
   name: '새 드론쇼',
   venueId: 'nodeul',
+  siteIds: [],
   droneCount: 300,
   limits: DEFAULT_LIMITS,
   box: DEFAULT_BOX,
@@ -104,11 +107,13 @@ export const useStudio = create<State>((set, get) => ({
   go: (screen) => set({ screen }),
   newProject: (name = '새 드론쇼') => {
     clock.t = 0
-    set({ id: uid(), name, baseUpdatedAt: undefined, keyframes: [], selected: 0, plan: undefined, metrics: undefined, error: undefined, dirty: false, screen: 'create' })
+    set({ id: uid(), name, baseUpdatedAt: undefined, siteIds: [], keyframes: [], selected: 0, plan: undefined, metrics: undefined, error: undefined, dirty: false, screen: 'create' })
   },
   set: (p) =>
     set((s) => ({
       ...p,
+      // a new venue has its own sites
+      ...('venueId' in p && p.venueId !== s.venueId && !('siteIds' in p) ? { siteIds: [] } : {}),
       dirty: true,
       // geometry inputs changed → formations are stale
       keyframes: 'box' in p || 'droneCount' in p ? s.keyframes.map((k) => ({ ...k, formation: undefined })) : s.keyframes
@@ -200,7 +205,7 @@ export const useStudio = create<State>((set, get) => ({
   load: async (id) => {
     const p = await window.api.projects.load(id)
     clock.t = 0
-    set({ ...p, baseUpdatedAt: p.updatedAt, selected: 0, plan: undefined, metrics: undefined, dirty: false, screen: 'formation' })
+    set({ siteIds: [], ...p, baseUpdatedAt: p.updatedAt, selected: 0, plan: undefined, metrics: undefined, dirty: false, screen: 'formation' })
     await get().rebuild()
   },
   setPlaying: (playing) => set({ playing }),
@@ -213,6 +218,7 @@ function serialize(s: State): ProjectSummary & Record<string, unknown> {
     id: s.id,
     name: s.name,
     venueId: s.venueId,
+    siteIds: s.siteIds,
     droneCount: s.droneCount,
     limits: s.limits,
     box: s.box,

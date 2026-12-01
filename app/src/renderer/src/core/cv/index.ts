@@ -2,9 +2,13 @@
 // run anywhere. Device order inside the worker: WebGPU -> WASM -> classic (no model, always available offline).
 //
 // Pipelines: 'classic' (no model) | 'subject' (SAM 2.1 auto box prompt; flat-background graphics defer to classic)
-// | 'prompt' (SAM 2.1 clicks) | 'lineart' (Canny inside the subject + its outline)
-// | 'auto' (alpha if transparent -> subject if its model is already cached -> classic; never triggers a download).
-// meta.pipeline records what actually ran and why, e.g. "auto:subject+depth" or "subject:classic (sam unavailable: …)".
+// | 'prompt' (SAM 2.1 clicks) | 'lineart' (the drawing's strokes as polylines: inked illustrations traced exactly
+// without a model, photos via the Informative Drawings line model) | 'auto' (illustration -> lineart, transparent
+// -> alpha, else subject if its model is already cached, else classic; never triggers a download).
+// meta.pipeline = "<requested>:<what ran>[+depth]", e.g. "auto:ink", "subject:subject+depth", "subject:classic".
+// meta.warning (CvMeta) = short Korean reason when a model could not be used; absent when everything ran.
+// Line art: points only on strokes (w = 0.4..1 by stroke strength, colour of the region the stroke bounds);
+// contours = stroke polylines (open; closed loops repeat their first point); mask = stroke mask.
 //
 // Output conventions (ShapeTarget, src/shared/types.ts):
 // - width/height/mask/contours are in the *analysed raster* (source downscaled to <= 1024 px, 512 px for video).
@@ -16,9 +20,9 @@ import type { ShapeSequence, ShapeTarget } from '../../../../shared/types'
 import { MODELS, resolveModel, type ModelKey } from './models'
 import { sampleTarget, segmentClassic } from './target'
 import type { WorkerRequest } from './cv.worker'
-import type { CapModel, Pipeline, PromptPoint, WorkerOpts } from './runtime'
+import type { CapModel, CvMeta, Pipeline, PromptPoint, WorkerOpts } from './runtime'
 
-export type { Pipeline, PromptPoint, ModelKey }
+export type { CvMeta, Pipeline, PromptPoint, ModelKey }
 export { MODELS }
 
 export interface Progress {
@@ -37,6 +41,8 @@ export interface AnalyzeOptions {
   /** override registry entries, e.g. { depth: 'depth-hq-nc' } (needs allowNonCommercial) */
   models?: WorkerOpts['models']
   allowNonCommercial?: boolean
+  /** 'lineart' (and 'auto' on illustrations): 0 = only bold, long strokes .. 1 = every faint stroke. Default 0.5 */
+  lineDetail?: number
   onProgress?: (p: Progress) => void
   signal?: AbortSignal
 }
@@ -130,8 +136,9 @@ function call<T>(
 }
 
 function workerOpts(o: AnalyzeOptions): WorkerOpts {
-  const { pipeline, points, depth, maxPoints, threshold, models, allowNonCommercial } = o
-  return { pipeline, points, depth, maxPoints, threshold, models, allowNonCommercial }
+  const { pipeline, points, depth, maxPoints, threshold, models, allowNonCommercial, lineDetail } =
+    o
+  return { pipeline, points, depth, maxPoints, threshold, models, allowNonCommercial, lineDetail }
 }
 
 // ---------- public API ----------
@@ -181,10 +188,18 @@ export interface DepthMap {
 }
 
 /** Full-frame monocular depth of a photo (photo → 3D venue reconstruction). Needs the depth model (downloaded once). */
-export async function estimateDepth(source: ImageBitmap | Blob | HTMLImageElement | ImageData, opts: { onProgress?: (p: Progress) => void; signal?: AbortSignal; maxDim?: number } = {}): Promise<DepthMap> {
+export async function estimateDepth(
+  source: ImageBitmap | Blob | HTMLImageElement | ImageData,
+  opts: { onProgress?: (p: Progress) => void; signal?: AbortSignal; maxDim?: number } = {}
+): Promise<DepthMap> {
   opts.onProgress?.({ stage: 'decode', progress: 0 })
   const bitmap = await createImageBitmap(source)
-  return call<DepthMap>({ op: 'depth', bitmap, maxDim: opts.maxDim ?? 768 }, [bitmap], opts.onProgress, opts.signal)
+  return call<DepthMap>(
+    { op: 'depth', bitmap, maxDim: opts.maxDim ?? 768 },
+    [bitmap],
+    opts.onProgress,
+    opts.signal
+  )
 }
 
 export async function analyzeVideo(file: Blob, opts: VideoOptions): Promise<ShapeSequence> {

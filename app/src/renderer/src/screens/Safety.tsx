@@ -4,6 +4,7 @@ import { ShieldCheck, ShieldAlert, Wand2, Ruler, Gauge, Battery, Route, Shapes, 
 import type { ShowPlan, Venue } from '@shared/types'
 import { samplePlan, verdict } from '@renderer/core/show'
 import { listVenues } from '@renderer/core/geo'
+import { activeSites, venueSites } from '@renderer/scene/sites'
 import { clock, useStudio } from '@renderer/state/store'
 import { Badge, Button, MetricCard, Panel, Toggle, cx, ease, spring } from '@renderer/ui/kit'
 import { toast } from '@renderer/shell/Shell'
@@ -136,7 +137,7 @@ export function Safety(): React.JSX.Element {
           <div className="text-[13px] font-semibold mb-2 flex items-center gap-1.5">
             <Plane size={14} /> 공역 지도 · {venue?.nameKo}
           </div>
-          {venue && <AirspaceMap venue={venue} boxWidth={s.box.width} />}
+          {venue && <AirspaceMap venue={venue} boxWidth={s.box.width} activeIds={activeSites(venue, s.siteIds).map((x) => x.id)} />}
         </Panel>
         <Panel className="p-4 bg-raised">
           <div className="text-[13px] font-semibold mb-2">위반 목록</div>
@@ -212,7 +213,7 @@ function Checklist({ ok, battery, altitude }: { ok: boolean; battery: boolean; a
 }
 
 /** top-down venue map: show origin, audience viewpoints, CTR polygons (venue-local metres) */
-function AirspaceMap({ venue, boxWidth }: { venue: Venue; boxWidth: number }): React.JSX.Element {
+function AirspaceMap({ venue, boxWidth, activeIds }: { venue: Venue; boxWidth: number; activeIds: string[] }): React.JSX.Element {
   const R = 1800
   const W = 1000, H = 260
   const s = Math.min(W, H) / (2 * R)
@@ -235,8 +236,16 @@ function AirspaceMap({ venue, boxWidth }: { venue: Venue; boxWidth: number }): R
               <title>{a.label}</title>
             </polygon>
           ))}
-        <circle cx={W / 2} cy={H / 2} r={Math.max(4, (boxWidth / 2) * s)} fill="rgb(63 227 255 / 0.25)" stroke="#3fe3ff" />
-        <text x={W / 2 + 8} y={H / 2 - 8} fontSize="11" fill="#8af0ff">쇼 박스</text>
+        {venueSites(venue).map((st) => {
+          const [x, y] = p(st.origin[0], st.origin[2])
+          const on = activeIds.includes(st.id)
+          return (
+            <g key={st.id} opacity={on ? 1 : 0.45}>
+              <circle cx={x} cy={y} r={Math.max(4, (boxWidth / 2) * s)} fill={on ? 'rgb(63 227 255 / 0.25)' : 'none'} stroke={on ? '#3fe3ff' : '#5b6b91'} strokeDasharray={on ? undefined : '3 3'} />
+              <text x={x + 8} y={y - 8} fontSize="10" fill={on ? '#8af0ff' : '#7f8cad'}>{st.nameKo.split(' · ')[0]}</text>
+            </g>
+          )
+        })}
         {venue.viewpoints.map((vp) => {
           const [x, y] = p(vp.position[0], vp.position[2])
           return (

@@ -85,6 +85,19 @@ export interface ShowMetrics {
   batteryMarginPct: number
 }
 
+/** A drone launch + show location at a venue (barge on the river, park lawn, plaza). */
+export interface ShowSite {
+  id: string
+  nameKo: string
+  kind: 'water' | 'park'
+  /** show-box anchor / launch pad centre in venue-local metres (x east, y up, z south) */
+  origin: Vec3
+  /** id of the audience viewpoint the formation faces */
+  facing: string
+  /** free space around the pad (m): open water for barges, distance to buildings for parks */
+  clearance?: number | null
+}
+
 /** Seoul venue (baked 3D context). */
 export interface Venue {
   id: string // e.g. 'nodeul'
@@ -99,6 +112,8 @@ export interface Venue {
   viewpoints: Array<{ id: string; nameKo: string; position: Vec3; target: Vec3 }>
   /** baked geometry file relative to resources/venues (see docs/product/VENUE_FORMAT.md) */
   geometry: string
+  /** several launch/show sites (first = default); see tools/venues/sites.py */
+  showSites?: ShowSite[]
   /** airspace notes shown in the safety panel (reference only, not legal advice) */
   airspace: Array<{ kind: 'P' | 'R' | 'CTR' | 'note'; label: string; polygon?: Array<[number, number]>; note: string }>
 }

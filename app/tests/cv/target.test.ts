@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { flatBackground } from '../../src/renderer/src/core/cv/raster'
 import {
-  lineArt,
   maskBox,
   pickSubject,
   sampleTarget,
@@ -59,21 +58,6 @@ describe('mask -> ShapeTarget', () => {
     const right = target.points.filter((p) => p.x > 0.3)
     const left = target.points.filter((p) => p.x < -0.3)
     expect(Math.min(...right.map((p) => p.z))).toBeGreaterThan(Math.max(...left.map((p) => p.z)))
-  })
-
-  it('line-art mode samples strokes only, evenly spaced', () => {
-    const img = fillRect(canvas(120, 120), 30, 30, 90, 90, [0, 0, 0, 255])
-    const strokes = lineArt(img)
-    const { target, spacing } = sampleTarget(img, strokes, { meta, lines: true, maxPoints: 100 })
-    expect(target.points.length).toBeLessThanOrEqual(100)
-    expect(target.points.length).toBeGreaterThan(40)
-    const box = maskBox(strokes, 120, 120)!
-    for (let i = 0; i < target.points.length; i++)
-      for (let j = i + 1; j < target.points.length; j++) {
-        const a = target.points[i]
-        const b = target.points[j]
-        expect(Math.hypot(a.x - b.x, a.y - b.y) * box.size).toBeGreaterThanOrEqual(spacing - 1e-6)
-      }
   })
 
   it('keeps every letter-like part and its holes', () => {

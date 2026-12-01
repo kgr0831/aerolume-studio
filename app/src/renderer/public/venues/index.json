@@ -517,6 +517,61 @@
     "label": "한강공원 행사",
     "note": "한강공원 내 이착륙·행사는 서울시(미래한강본부) 사용 허가 협의 필요 (참고)."
    }
+  ],
+  "bakedShowOrigin": [
+   -733.8,
+   0.0,
+   -77.7
+  ],
+  "showSites": [
+   {
+    "id": "nodeul-s1",
+    "nameKo": "사육신공원 앞 한강 (기본) · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -733.8,
+     0.0,
+     -77.7
+    ],
+    "facing": "nodeul-madang",
+    "clearance": 165.7
+   },
+   {
+    "id": "nodeul-s2",
+    "nameKo": "이촌한강공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     511.7,
+     0.0,
+     300.8
+    ],
+    "facing": "bridge",
+    "clearance": 209.9
+   },
+   {
+    "id": "nodeul-s3",
+    "nameKo": "성촌공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -800.8,
+     0.0,
+     -941.4
+    ],
+    "facing": "ichon",
+    "clearance": 281.2
+   },
+   {
+    "id": "nodeul-s4",
+    "nameKo": "여의도한강공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -918.0,
+     0.0,
+     -496.1
+    ],
+    "facing": "ichon",
+    "clearance": 433.0
+   }
   ]
  },
  {
@@ -1023,6 +1078,61 @@
     "label": "한강공원 행사",
     "note": "한강공원 내 이착륙·행사는 서울시(미래한강본부) 사용 허가 협의 필요 (참고)."
    }
+  ],
+  "bakedShowOrigin": [
+   -17.7,
+   0.0,
+   -643.7
+  ],
+  "showSites": [
+   {
+    "id": "yeouido-s1",
+    "nameKo": "여의도한강공원 앞 한강 (기본) · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -17.7,
+     0.0,
+     -643.7
+    ],
+    "facing": "mapo-bridge",
+    "clearance": 218.9
+   },
+   {
+    "id": "yeouido-s2",
+    "nameKo": "여의도한강공원 앞 한강 (마포대교 인근) · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     551.8,
+     0.0,
+     -210.0
+    ],
+    "facing": "mapo-bridge",
+    "clearance": 441.9
+   },
+   {
+    "id": "yeouido-s3",
+    "nameKo": "마포어린이공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     522.5,
+     0.0,
+     -971.7
+    ],
+    "facing": "mapo-bank",
+    "clearance": 212.9
+   },
+   {
+    "id": "yeouido-s4",
+    "nameKo": "여의도한강공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -502.9,
+     0.0,
+     -708.0
+    ],
+    "facing": "mulbit",
+    "clearance": 244.5
+   }
   ]
  },
  {
@@ -1338,6 +1448,61 @@
     "kind": "note",
     "label": "법적 고지",
     "note": "이 정보는 시뮬레이션용 참고 자료이며 비행 허가·법률 자문이 아님. 실제 비행 전 관계기관(국토교통부·지방항공청·수도방위사령부·관할 지자체) 승인 필수."
+   }
+  ],
+  "bakedShowOrigin": [
+   106.1,
+   0.0,
+   111.0
+  ],
+  "showSites": [
+   {
+    "id": "jamsil-s1",
+    "nameKo": "송파나루공원 앞 석촌호수 (기본) · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     106.1,
+     0.0,
+     111.0
+    ],
+    "facing": "seokchon-south",
+    "clearance": 41.4
+   },
+   {
+    "id": "jamsil-s2",
+    "nameKo": "잠실 한강 공원 앞 한강 (잠실대교 인근) · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -737.3,
+     0.0,
+     -1352.5
+    ],
+    "facing": "tower-sky",
+    "clearance": 203.1
+   },
+   {
+    "id": "jamsil-s3",
+    "nameKo": "잠실 한강 공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -1147.5,
+     0.0,
+     -1118.2
+    ],
+    "facing": "tower-sky",
+    "clearance": 203.4
+   },
+   {
+    "id": "jamsil-s4",
+    "nameKo": "광나루한강공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -356.4,
+     0.0,
+     -1616.2
+    ],
+    "facing": "tower-sky",
+    "clearance": 203.1
    }
   ]
  },
@@ -1845,6 +2010,61 @@
     "label": "한강공원 행사",
     "note": "한강공원 내 이착륙·행사는 서울시(미래한강본부) 사용 허가 협의 필요 (참고)."
    }
+  ],
+  "bakedShowOrigin": [
+   353.6,
+   0.0,
+   -277.5
+  ],
+  "showSites": [
+   {
+    "id": "banpo-s1",
+    "nameKo": "반포한강공원 앞 한강 (기본) · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     353.6,
+     0.0,
+     -277.5
+    ],
+    "facing": "moonlight",
+    "clearance": 89.2
+   },
+   {
+    "id": "banpo-s2",
+    "nameKo": "이촌한강공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     -519.5,
+     0.0,
+     -97.7
+    ],
+    "facing": "sevit",
+    "clearance": 393.9
+   },
+   {
+    "id": "banpo-s3",
+    "nameKo": "잠원한강공원 앞 한강 (두모교 인근) · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     535.2,
+     0.0,
+     -730.5
+    ],
+    "facing": "seobinggo",
+    "clearance": 287.5
+   },
+   {
+    "id": "banpo-s4",
+    "nameKo": "잠원한강공원 앞 한강 · 수상 바지선",
+    "kind": "water",
+    "origin": [
+     699.2,
+     0.0,
+     -1152.3
+    ],
+    "facing": "seobinggo",
+    "clearance": 214.5
+   }
   ]
  },
  {
@@ -2332,6 +2552,61 @@
     "label": "법적 고지",
     "note": "이 정보는 시뮬레이션용 참고 자료이며 비행 허가·법률 자문이 아님. 실제 비행 전 관계기관(국토교통부·지방항공청·수도방위사령부·관할 지자체) 승인 필수."
    }
+  ],
+  "bakedShowOrigin": [
+   26.5,
+   4.5,
+   -111.0
+  ],
+  "showSites": [
+   {
+    "id": "namsan-s1",
+    "nameKo": "소월정원 (기본) · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     26.5,
+     4.5,
+     -111.0
+    ],
+    "facing": "palgakjeong",
+    "clearance": 24.3
+   },
+   {
+    "id": "namsan-s2",
+    "nameKo": "N서울타워 남측 포토아일랜드 인근 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     717.6,
+     4.5,
+     150.4
+    ],
+    "facing": "south-photo",
+    "clearance": 200.3
+   },
+   {
+    "id": "namsan-s3",
+    "nameKo": "소원길어린이공원 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     -4.3,
+     4.5,
+     408.2
+    ],
+    "facing": "south-photo",
+    "clearance": 203.9
+   },
+   {
+    "id": "namsan-s4",
+    "nameKo": "매봉산공원 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     1155.9,
+     4.5,
+     356.6
+    ],
+    "facing": "south-photo",
+    "clearance": 200.3
+   }
   ]
  },
  {
@@ -2341,9 +2616,9 @@
   "lat": 37.5725,
   "lon": 126.9769,
   "showOrigin": [
-   8.8,
+   417.2,
    0.3,
-   -665.9
+   -454.7
   ],
   "showBox": {
    "width": 300,
@@ -2833,6 +3108,61 @@
     "label": "법적 고지",
     "note": "이 정보는 시뮬레이션용 참고 자료이며 비행 허가·법률 자문이 아님. 실제 비행 전 관계기관(국토교통부·지방항공청·수도방위사령부·관할 지자체) 승인 필수."
    }
+  ],
+  "bakedShowOrigin": [
+   8.8,
+   0.3,
+   -665.9
+  ],
+  "showSites": [
+   {
+    "id": "gwanghwamun-s4",
+    "nameKo": "열린송현 녹지광장 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     417.2,
+     0.3,
+     -454.7
+    ],
+    "facing": "sejong",
+    "clearance": 75.7
+   },
+   {
+    "id": "gwanghwamun-s3",
+    "nameKo": "경희궁공원 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     -735.9,
+     0.3,
+     276.6
+    ],
+    "facing": "yisunsin",
+    "clearance": 84.4
+   },
+   {
+    "id": "gwanghwamun-s2",
+    "nameKo": "서울광장 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     79.7,
+     0.3,
+     782.8
+    ],
+    "facing": "square-south-end",
+    "clearance": 75.0
+   },
+   {
+    "id": "gwanghwamun-s1",
+    "nameKo": "인왕산 숲속정원 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     -1326.6,
+     0.3,
+     -735.9
+    ],
+    "facing": "sejong-center",
+    "clearance": 142.9
+   }
   ]
  },
  {
@@ -3319,6 +3649,61 @@
     "kind": "note",
     "label": "법적 고지",
     "note": "이 정보는 시뮬레이션용 참고 자료이며 비행 허가·법률 자문이 아님. 실제 비행 전 관계기관(국토교통부·지방항공청·수도방위사령부·관할 지자체) 승인 필수."
+   }
+  ],
+  "bakedShowOrigin": [
+   44.2,
+   35.0,
+   -0.0
+  ],
+  "showSites": [
+   {
+    "id": "ddp-s1",
+    "nameKo": "동대문역사문화공원 (기본) · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     44.2,
+     35.0,
+     -0.0
+    ],
+    "facing": "ddp-east",
+    "clearance": 80.3
+   },
+   {
+    "id": "ddp-s2",
+    "nameKo": "숭인근린공원 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     692.6,
+     35.0,
+     -1079.3
+    ],
+    "facing": "heunginjimun",
+    "clearance": 167.5
+   },
+   {
+    "id": "ddp-s3",
+    "nameKo": "신당동 떡볶이공원 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     418.4,
+     35.0,
+     355.1
+    ],
+    "facing": "ddp-east",
+    "clearance": 122.4
+   },
+   {
+    "id": "ddp-s4",
+    "nameKo": "성줄어린이공원 · 공원 이륙장",
+    "kind": "park",
+    "origin": [
+     -87.9,
+     35.0,
+     -1290.2
+    ],
+    "facing": "heunginjimun",
+    "clearance": 115.4
    }
   ]
  }

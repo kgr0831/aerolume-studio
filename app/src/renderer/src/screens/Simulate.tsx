@@ -4,7 +4,8 @@ import { CameraControls } from '@react-three/drei'
 import { Bloom, EffectComposer, Noise, Vignette } from '@react-three/postprocessing'
 import { AnimatePresence, motion } from 'motion/react'
 import * as THREE from 'three'
-import { MapPin, Camera, Wind, Plane, Sparkles, Box as BoxIcon, Eye, Upload, ChevronDown, ImagePlus, Download } from 'lucide-react'
+import { MapPin, Camera, Wind, Plane, Sparkles, Box as BoxIcon, Eye, Upload, ChevronDown, ImagePlus, Download, Ship, Trees, Rocket } from 'lucide-react'
+import { activeSites, centroid, minSiteGap, siteYaw, venueSites } from '@renderer/scene/sites'
 import { estimateDepth } from '@renderer/core/cv'
 import { depthToPointCloud, lookYaw, toPly, type PointCloud } from '@renderer/core/geo/photoRecon'
 import { toast } from '@renderer/shell/Shell'
@@ -17,10 +18,9 @@ import { PlaybackBar } from '@renderer/ui/PlaybackBar'
 import { Badge, Button, Panel, Slider, Toggle, cx, ease, spring } from '@renderer/ui/kit'
 import { loadSeoulDemo } from '@renderer/state/demo'
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 
 export function Simulate(): React.JSX.Element {
-  const { plan, venueId, set, box, keyframes, limits, metrics } = useStudio()
+  const { plan, venueId, siteIds, set, box, keyframes, limits, metrics } = useStudio()
   const [venues, setVenues] = useState<Venue[]>([])
   const [vpId, setVpId] = useState<string>()
   const [trails, setTrails] = useState(false)
@@ -38,26 +38,40 @@ export function Simulate(): React.JSX.Element {
   }, [])
   const venue = venues.find((v) => v.id === venueId)
 
-  // the show faces its primary audience viewpoint: rotate local +z (towards audience) onto that direction
-  const yaw = useMemo(() => {
-    if (!venue?.viewpoints[0]) return 0
-    const d = sub(venue.viewpoints[0].position, venue.showOrigin)
-    return Math.atan2(d[0], d[2])
-  }, [venue])
+  // venue-local frame (x east, y up, z south). Each active launch site hosts one copy of the show,
+  // its formation turned to face that site's audience viewpoint.
+  const sites = useMemo(() => (venue ? activeSites(venue, siteIds) : []), [venue, siteIds])
+  const focus = useMemo<Vec3>(() => {
+    const c = sites.length ? centroid(sites) : [0, 0, 0]
+    return [c[0], c[1] + box.baseAltitude + box.height / 2, c[2]]
+  }, [sites, box])
 
   const fly = (id: string, smooth = true): void => {
     const vp = venue?.viewpoints.find((v) => v.id === id)
-    if (!vp || !venue || !cam.current) return
-    const p = sub(vp.position, venue.showOrigin)
-    const t = sub(vp.target, venue.showOrigin)
-    cam.current.setLookAt(p[0], Math.max(p[1], 2) + 1.7, p[2], t[0], box.baseAltitude + box.height / 2, t[2], smooth)
+    if (!vp || !venue || !cam.current || !sites.length) return
+    // look at the show this audience spot faces (else the nearest active one), not the gap between sites
+    const site =
+      sites.find((st) => st.facing === id) ??
+      sites.reduce((a, b) => (Math.hypot(b.origin[0] - vp.position[0], b.origin[2] - vp.position[2]) < Math.hypot(a.origin[0] - vp.position[0], a.origin[2] - vp.position[2]) ? b : a))
+    const ty = site.origin[1] + box.baseAltitude + box.height / 2
+    cam.current.setLookAt(vp.position[0], Math.max(vp.position[1], 2) + 1.7, vp.position[2], site.origin[0], ty, site.origin[2], smooth)
     setVpId(id)
   }
   const overview = (): void => {
-    const r = Math.max(box.width, 200) * 1.7
-    cam.current?.setLookAt(Math.sin(yaw + 0.45) * r, r * 0.32, Math.cos(yaw + 0.45) * r, 0, box.baseAltitude + box.height / 2, 0, true)
+    if (!venue || !sites.length) return
+    const yaw = siteYaw(venue, sites[0])
+    const spread = sites.length > 1 ? Math.max(...sites.map((s) => Math.hypot(s.origin[0] - focus[0], s.origin[2] - focus[2]))) : 0
+    const r = Math.max(box.width, 200) * 1.7 + spread * 1.3
+    cam.current?.setLookAt(focus[0] + Math.sin(yaw + 0.45) * r, focus[1] + r * 0.28, focus[2] + Math.cos(yaw + 0.45) * r, focus[0], focus[1], focus[2], true)
     setVpId(undefined)
   }
+  const toggleSite = (id: string): void => {
+    if (!venue) return
+    const cur = activeSites(venue, siteIds).map((s) => s.id)
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+    set({ siteIds: next.length ? next : cur })
+  }
+  const gap = sites.length > 1 ? minSiteGap(sites) : Infinity
 
   /** photo taken at the current audience viewpoint → monocular depth → point cloud placed at that viewpoint */
   const reconstruct = async (given?: { name: string; data: ArrayBuffer }): Promise<void> => {
@@ -68,10 +82,9 @@ export function Simulate(): React.JSX.Element {
     setReconBusy('깊이 추정 준비')
     try {
       const raw = await estimateDepth(new Blob([f.data]), { onProgress: (p) => setReconBusy(`${p.stage.startsWith('download') ? '모델 다운로드' : '깊이 추정'} ${Math.round(p.progress * 100)}%`) })
-      const from = sub(vp.position, venue.showOrigin)
-      from[1] += 1.7 // eye height
-      const far = Math.round(Math.hypot(from[0], from[2]) * 1.8)
-      setRecon({ cloud: depthToPointCloud(raw, { far }), from, yaw: lookYaw(from, [0, from[1], 0]), name: f.name, far, raw })
+      const from: Vec3 = [vp.position[0], vp.position[1] + 1.7, vp.position[2]] // eye height
+      const far = Math.round(Math.hypot(from[0] - focus[0], from[2] - focus[2]) * 1.8)
+      setRecon({ cloud: depthToPointCloud(raw, { far }), from, yaw: lookYaw(from, [focus[0], from[1], focus[2]]), name: f.name, far, raw })
       fly(vp.id)
       toast('success', '사진을 3D로 복원했습니다', `${vp.nameKo} 시점 · ${raw.model.split('/')[1]} · ${raw.device}`)
     } catch (e) {
@@ -98,24 +111,24 @@ export function Simulate(): React.JSX.Element {
         <color attach="background" args={['#03050c']} />
         <CameraControls ref={cam} makeDefault minDistance={10} maxDistance={8000} maxPolarAngle={Math.PI * 0.49} smoothTime={0.6} />
         <ambientLight intensity={0.12} />
-        {venue && <VenueScene venueId={venue.id} anchor="show" />}
-        {venue && <OnControls key={venue.id} run={overview} />}
+        {venue && <VenueScene venueId={venue.id} anchor="venue" />}
+        {venue && <OnControls key={venue.id + sites.map((x) => x.id).join()} run={overview} />}
         {splat && <SplatLayer fileBytes={splat.bytes} fileName={splat.name} />}
         {recon && <ReconPoints recon={recon} />}
-        <group rotation-y={yaw}>
-          {showBox && (
-            <mesh position={[0, box.baseAltitude + box.height / 2, 0]}>
-              <boxGeometry args={[box.width, box.height, box.depth]} />
-              <meshBasicMaterial color="#5b8cff" wireframe transparent opacity={0.12} />
-            </mesh>
-          )}
-          {plan && (
-            <>
-              <Playback duration={plan.duration} />
-              <DroneSwarm plan={plan} time={() => clock.t} trails={trails} wind={wind} intensity={2.4} size={0.9} />
-            </>
-          )}
-        </group>
+        {plan && <Playback duration={plan.duration} />}
+        {venue &&
+          sites.map((site) => (
+            <group key={site.id} position={site.origin} rotation-y={siteYaw(venue, site)}>
+              {showBox && (
+                <mesh position={[0, box.baseAltitude + box.height / 2, 0]}>
+                  <boxGeometry args={[box.width, box.height, box.depth]} />
+                  <meshBasicMaterial color="#5b8cff" wireframe transparent opacity={0.12} />
+                </mesh>
+              )}
+              <LaunchPad drones={plan?.droneCount ?? 300} kind={site.kind} />
+              {plan && <DroneSwarm plan={plan} time={() => clock.t} trails={trails} wind={wind} intensity={2.4} size={0.9} />}
+            </group>
+          ))}
         <EffectComposer multisampling={0}>
           <Bloom intensity={bloom} luminanceThreshold={0.55} luminanceSmoothing={0.25} mipmapBlur radius={0.8} />
           <Noise opacity={0.02} />
@@ -124,7 +137,7 @@ export function Simulate(): React.JSX.Element {
       </Canvas>
 
       {/* venue picker */}
-      <div className="absolute top-3 left-3 w-[300px] z-10">
+      <div className="absolute top-3 left-3 bottom-20 w-[300px] z-10 overflow-y-auto pr-1 space-y-0">
         <Panel className="overflow-hidden">
           <button onClick={() => setPicker(!picker)} className="w-full flex items-center gap-3 px-4 py-3 text-left">
             <MapPin size={18} className="text-accent" />
@@ -155,6 +168,26 @@ export function Simulate(): React.JSX.Element {
           </AnimatePresence>
         </Panel>
 
+        {venue && (
+          <Panel className="mt-2 p-3">
+            <div className="text-[12px] text-fg-muted flex items-center gap-1.5 mb-2">
+              <Rocket size={14} /> 이륙·쇼 지점 <span className="ml-auto text-[11px] text-fg-subtle">{sites.length}곳 동시</span>
+            </div>
+            <div className="space-y-1">
+              {venueSites(venue).map((st) => {
+                const on = sites.some((x) => x.id === st.id)
+                return (
+                  <button key={st.id} onClick={() => toggleSite(st.id)} aria-pressed={on} className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-left text-[12px] border transition-colors', on ? 'border-accent/40 bg-accent-soft text-fg' : 'border-transparent text-fg-muted hover:bg-white/5')}>
+                    {st.kind === 'water' ? <Ship size={13} className="shrink-0 text-info" /> : <Trees size={13} className="shrink-0 text-safe" />}
+                    <span className="flex-1 leading-[16px]">{st.nameKo}</span>
+                    {st.clearance ? <span className="ae-num text-[10px] text-fg-subtle shrink-0">여유 {Math.round(st.clearance)}m</span> : null}
+                  </button>
+                )
+              })}
+            </div>
+            {gap < box.width + 100 && <div className="mt-2"><Badge tone="warn">지점 간격 {Math.round(gap)} m — 쇼 박스가 겹칠 수 있음</Badge></div>}
+          </Panel>
+        )}
         {venue && (
           <Panel className="mt-2 p-3">
             <div className="text-[12px] text-fg-muted flex items-center gap-1.5 mb-2">
@@ -254,7 +287,7 @@ export function Simulate(): React.JSX.Element {
           <span className="flex items-center gap-1.5 text-fg-muted">
             <Eye size={13} /> {sceneName}
           </span>
-          <span className="ae-num">{plan.droneCount}대</span>
+          <span className="ae-num">{plan.droneCount}대{sites.length > 1 ? ` × ${sites.length}곳` : ''}</span>
           <span className="ae-num text-fg-subtle">{keyframes.length}장면</span>
         </div>
       )}
@@ -273,6 +306,25 @@ export function Simulate(): React.JSX.Element {
       </div>
       <div className="absolute bottom-1 left-3 z-10 text-[10px] text-fg-subtle/80">{OSM_ATTRIBUTION} · 지형 SRTM (AWS Terrain Tiles)</div>
     </div>
+  )
+}
+
+/** launch pad: a dark barge deck (or lawn mat) sized to the take-off grid, outlined by dim deck lights */
+function LaunchPad({ drones, kind }: { drones: number; kind: 'water' | 'park' }): React.JSX.Element {
+  const cols = Math.ceil(Math.sqrt(drones * 2))
+  const w = cols * 3 + 8, d = Math.ceil(drones / cols) * 3 + 8
+  const edge = useMemo(() => new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 1.2, d)), [w, d])
+  useEffect(() => () => edge.dispose(), [edge])
+  return (
+    <group position={[0, kind === 'water' ? 0.6 : 0.15, 0]}>
+      <mesh>
+        <boxGeometry args={[w, 1.2, d]} />
+        <meshBasicMaterial color={kind === 'water' ? '#0b1322' : '#101a10'} />
+      </mesh>
+      <lineSegments geometry={edge}>
+        <lineBasicMaterial color="#ffb547" transparent opacity={0.35} />
+      </lineSegments>
+    </group>
   )
 }
 

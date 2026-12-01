@@ -26,7 +26,8 @@ type KfSeed = Pick<Keyframe, 'name' | 'target'> & Partial<Pick<Keyframe, 'mode' 
 export async function loadSeoulDemo(): Promise<void> {
   const s = useStudio.getState()
   s.newProject('서울 드론쇼 데모 · 노들섬')
-  s.set({ venueId: 'nodeul', droneCount: 300 })
+  // two launch barges on the Han at once: west of 노들섬 (default) and off 이촌한강공원
+  s.set({ venueId: 'nodeul', siteIds: ['nodeul-s1', 'nodeul-s2'], droneCount: 300 })
   const seeds: KfSeed[] = [
     { name: '태극', target: templateTarget('taegeuk'), mode: 'fill', hold: 6 },
     { name: 'SEOUL', target: textToTarget('SEOUL'), mode: 'fill', color: [0.35, 0.85, 1], hold: 5 },

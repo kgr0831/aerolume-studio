@@ -14,6 +14,7 @@ import {
   type Report,
   type WorkerOpts
 } from './runtime'
+import { lineTarget } from './lines'
 import { sampleTarget } from './target'
 import { buildPyramid, buildSequence, predict, type Level, type SeqFrame } from './track'
 
@@ -70,7 +71,7 @@ async function videoFrame(img: Img, t: number, report: Report): Promise<void> {
   }
   v.prev = pyr
   const s = await segment(img, { ...v.opts, points: v.points }, report)
-  v.frames.push({ t, img, mask: s.mask, depth: s.depth })
+  v.frames.push({ t, img, mask: s.mask, depth: s.depth, lines: s.lines })
   if (!v.meta) v.meta = { ...s.meta }
   else {
     v.meta.models = [...new Set([...v.meta.models, ...s.meta.models])]
@@ -92,19 +93,25 @@ async function handle(m: WorkerRequest): Promise<{ result: unknown; transfer?: T
       const img = toImg(m.bitmap, m.maxDim)
       const s = await segment(img, m.opts, report)
       report('sample', 0)
-      const { target } = sampleTarget(img, s.mask, {
-        maxPoints: m.opts.maxPoints,
-        lines: s.lines,
-        depth: s.depth,
-        meta: s.meta
-      })
+      const opts = { maxPoints: m.opts.maxPoints, depth: s.depth, meta: s.meta }
+      const { target } = s.lines ? lineTarget(img, s.lines, opts) : sampleTarget(img, s.mask, opts)
       return { result: target, transfer: [target.mask!.buffer] }
     }
     case 'depth': {
       const img = toImg(m.bitmap, m.maxDim)
       const r = await estimateDepthMap(img, report)
       const rgb = new Uint8ClampedArray(img.data)
-      return { result: { width: img.width, height: img.height, depth: r.depth, rgb, device: r.device, model: r.model }, transfer: [r.depth.buffer, rgb.buffer] }
+      return {
+        result: {
+          width: img.width,
+          height: img.height,
+          depth: r.depth,
+          rgb,
+          device: r.device,
+          model: r.model
+        },
+        transfer: [r.depth.buffer, rgb.buffer]
+      }
     }
     case 'videoBegin':
       video = {
@@ -129,7 +136,6 @@ async function handle(m: WorkerRequest): Promise<{ result: unknown; transfer?: T
       }
       const seq = buildSequence(v.frames, {
         maxPoints: v.opts.maxPoints,
-        lines: v.opts.pipeline === 'lineart',
         meta,
         onProgress: (p) => report('track', p)
       })

@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react'
+import { createContext, useEffect, useState } from 'react'
 import { loadVenue, type LoadedVenue } from './venueData'
 
-/** loads (cached) venue metadata + geometry; null while loading or on error (logged) */
-export function useVenue(venueId: string): LoadedVenue | null {
+/** the venue a <VenueScene> is rendering; its children (e.g. <ModelLayer>) place themselves in its local frame */
+export const VenueContext = createContext<LoadedVenue | null>(null)
+
+/** loads (cached) venue metadata + geometry; null while loading, on error (logged) or when venueId is empty */
+export function useVenue(venueId: string | null | undefined): LoadedVenue | null {
   const [loaded, setLoaded] = useState<LoadedVenue | null>(null)
   useEffect(() => {
+    if (!venueId) return
     let alive = true
     loadVenue(venueId)
       .then((v) => alive && setLoaded(v))
@@ -13,5 +17,5 @@ export function useVenue(venueId: string): LoadedVenue | null {
       alive = false
     }
   }, [venueId])
-  return loaded?.venue.id === venueId ? loaded : null
+  return venueId && loaded?.venue.id === venueId ? loaded : null
 }

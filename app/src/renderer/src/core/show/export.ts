@@ -8,6 +8,17 @@ export interface ExportMeta {
   author?: string
 }
 
+/** a launch site the same show runs at; yaw turns the formation (local +z = towards audience) into the venue frame */
+export interface ExportSite {
+  id: string
+  name: string
+  yaw: number
+  lat: number
+  lon: number
+  /** pad height above the venue datum (m) */
+  alt: number
+}
+
 /**
  * Flight package (zip):
  *  - drones/Drone_0001.csv … : `Time [msec],x [m],y [m],z [m],Red,Green,Blue` — the per-drone CSV layout that
@@ -17,26 +28,45 @@ export interface ExportMeta {
  * ponytail: no native .skyc writer — its light-program bytecode is not publicly specified; import the CSV zip in
  * Skybrush Studio and export .skyc there. Add a writer when the spec can be verified against Skybrush Viewer.
  */
-export async function exportFlightPackage(plan: ShowPlan, metrics: ShowMetrics, meta: ExportMeta, hz = 10): Promise<Blob> {
+export async function exportFlightPackage(plan: ShowPlan, metrics: ShowMetrics, meta: ExportMeta, hz = 10, sites?: ExportSite[]): Promise<Blob> {
   const zip = new JSZip()
   const n = plan.droneCount
   const steps = Math.floor(plan.duration * hz) + 1
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3)
-  const rows: string[][] = Array.from({ length: n }, () => ['Time [msec],x [m],y [m],z [m],Red,Green,Blue'])
+  // no sites: one package in the formation frame (yaw 0)
+  const list: ExportSite[] = sites?.length ? sites : [{ id: 'show', name: 'show', yaw: 0, lat: NaN, lon: NaN, alt: 0 }]
+  const rows: string[][][] = list.map(() => Array.from({ length: n }, () => ['Time [msec],x [m],y [m],z [m],Red,Green,Blue']))
   for (let k = 0; k < steps; k++) {
     const t = Math.min(k / hz, plan.duration)
     samplePlan(plan, t, pos, col)
-    for (let i = 0; i < n; i++) {
-      // three.js (x east, y up, z south) → ENU (x east, y north, z up)
-      const x = pos[i * 3], up = pos[i * 3 + 1], south = pos[i * 3 + 2]
-      rows[i].push(
-        `${Math.round(t * 1000)},${x.toFixed(3)},${(-south).toFixed(3)},${up.toFixed(3)},` +
-          `${Math.round(col[i * 3] * 255)},${Math.round(col[i * 3 + 1] * 255)},${Math.round(col[i * 3 + 2] * 255)}`
-      )
-    }
+    list.forEach((site, si) => {
+      const c = Math.cos(site.yaw), sn = Math.sin(site.yaw)
+      for (let i = 0; i < n; i++) {
+        // formation frame → venue frame (rotation about +y by yaw, three.js x east / z south) → ENU relative to the pad
+        const lx = pos[i * 3], up = pos[i * 3 + 1], lz = pos[i * 3 + 2]
+        const east = lx * c + lz * sn, south = -lx * sn + lz * c
+        rows[si][i].push(
+          `${Math.round(t * 1000)},${east.toFixed(3)},${(-south).toFixed(3)},${up.toFixed(3)},` +
+            `${Math.round(col[i * 3] * 255)},${Math.round(col[i * 3 + 1] * 255)},${Math.round(col[i * 3 + 2] * 255)}`
+        )
+      }
+    })
   }
-  rows.forEach((r, i) => zip.file(`drones/Drone_${String(i + 1).padStart(4, '0')}.csv`, r.join('\n')))
-  zip.file('show.json', JSON.stringify({ format: 'aerolume-show', version: 1, meta, frame: 'three.js local (x east, y up, z south), metres', plan, metrics }))
+  const folder = (i: number): string => (sites?.length ? `sites/${String(i + 1).padStart(2, '0')}_${list[i].id}/` : '')
+  list.forEach((_, si) => rows[si].forEach((r, i) => zip.file(`${folder(si)}drones/Drone_${String(i + 1).padStart(4, '0')}.csv`, r.join('\n'))))
+  if (sites?.length)
+    zip.file(
+      'sites.json',
+      JSON.stringify(
+        {
+          frame: 'per-site ENU (x east, y north, z up), origin = launch pad centre; same show flown at every site',
+          sites: list.map((s, i) => ({ folder: folder(i), ...s, headingDeg: (((s.yaw * 180) / Math.PI) % 360 + 360) % 360 }))
+        },
+        null,
+        2
+      )
+    )
+  zip.file('show.json', JSON.stringify({ format: 'aerolume-show', version: 1, meta, frame: 'formation local (x right, y up, z towards audience), metres', sites: sites ?? [], plan, metrics }))
   zip.file('report.html', safetyReportHtml(plan, metrics, meta))
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
 }

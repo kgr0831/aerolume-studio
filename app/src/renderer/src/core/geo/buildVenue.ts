@@ -1,14 +1,24 @@
 // Decoded venue data -> three.js night scene (a handful of draw calls: one per material).
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { BuildingKind, groundHeight, type Landmark, type VenueGeometry } from './venueData'
 import * as M from './materials'
+
+export type VenueQuality = 'low' | 'high'
 
 export interface VenueObject {
   /** venue-local frame (origin = venue lat/lon, y = 0 at venue datum) */
   group: THREE.Group
-  /** call every frame: seconds, pixels-per-metre-at-1m (drawingBufferHeight / (2 tan(fov/2))) */
-  update(time: number, pxScale: number): void
+  /** shared uniforms (uGlow scales all city emissives) */
+  uniforms: M.SharedUniforms
+  /**
+   * call every frame: seconds, pixels-per-metre-at-1m (drawingBufferHeight / (2 tan(fov/2))),
+   * drawing-buffer size (sizes the river reflection target)
+   */
+  update(time: number, pxScale: number, buffer?: THREE.Vector2): void
+  /** objects the river reflection may skip (far field, trees): add more with `heavy.push` */
+  heavy: THREE.Object3D[]
   dispose(): void
 }
 
@@ -36,14 +46,16 @@ class Lights {
   }
 }
 
-const AVIATION: V3 = [3.2, 0.12, 0.05]
-const SODIUM: V3 = [1.25, 0.62, 0.22]
-const LED: V3 = [0.95, 0.98, 1.05]
+// light colours keep luminance <= ~0.5 (below Bloom): the halo is drawn by the sprite itself
+const AVIATION: V3 = [1.6, 0.06, 0.03]
+const SODIUM: V3 = [0.62, 0.31, 0.11]
+const LED: V3 = [0.42, 0.44, 0.48]
+const WARM: V3 = [0.6, 0.42, 0.22]
 const BRIDGE_PALETTE: V3[] = [
-  [1.3, 1.05, 0.7],
-  [0.9, 1.0, 1.3],
-  [0.5, 0.8, 1.6],
-  [1.4, 0.8, 0.35]
+  [0.62, 0.5, 0.33],
+  [0.42, 0.47, 0.62],
+  [0.24, 0.38, 0.75],
+  [0.66, 0.38, 0.16]
 ]
 const frac = (x: number): number => x - Math.floor(x)
 const rnd = (i: number): number => frac(Math.sin(i * 127.1 + 311.7) * 43758.5453)
@@ -97,14 +109,15 @@ function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeomet
     kind = B.kind[p]
     seed = frac(p * 0.6180339887)
     const n0 = B.rings[ring]
-    let base = 0
+    let ground = 0
     if (g.terrain) {
-      base = Infinity
+      ground = Infinity
       for (let k = 0; k < n0; k++)
-        base = Math.min(base, groundHeight(g, xz[2 * (vert + k)], xz[2 * (vert + k) + 1]))
+        ground = Math.min(ground, groundHeight(g, xz[2 * (vert + k)], xz[2 * (vert + k) + 1]))
     }
-    const bottom = g.terrain ? base - 3 : 0
-    const top = base + height
+    const partBase = B.base[p]
+    const bottom = partBase > 0 ? ground + partBase : g.terrain ? ground - 3 : 0
+    const top = ground + height
     let contour: THREE.Vector2[] = []
     const holes: THREE.Vector2[][] = []
     let vv = vert
@@ -128,8 +141,8 @@ function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeomet
         const len = Math.hypot(x1 - x0, z1 - z0) || 1e-6
         const nx = (z1 - z0) / len
         const nz = -(x1 - x0) / len
-        const b0 = put(x0, bottom, z0, nx, 0, nz, u, bottom - base)
-        put(x1, bottom, z1, nx, 0, nz, u + len, bottom - base)
+        const b0 = put(x0, bottom, z0, nx, 0, nz, u, bottom - ground)
+        put(x1, bottom, z1, nx, 0, nz, u + len, bottom - ground)
         put(x1, top, z1, nx, 0, nz, u + len, height)
         put(x0, top, z0, nx, 0, nz, u, height)
         idx.set([b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2], ii)
@@ -182,6 +195,18 @@ function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeomet
           seed
         )
     }
+    // 노들섬 복합문화공간 & other culture venues: string lights along the roof terraces
+    if (kind === BuildingKind.Culture) {
+      for (let k = 0; k < contour.length; k++) {
+        const a = contour[k]
+        const b = contour[(k + 1) % contour.length]
+        const len = a.distanceTo(b)
+        for (let s = 0; s < len; s += 3) {
+          const t = s / len
+          lights.add(a.x + (b.x - a.x) * t, top + 1.2, a.y + (b.y - a.y) * t, WARM, 0.9)
+        }
+      }
+    }
     ring += nRings
     vert = vv
   }
@@ -194,7 +219,7 @@ function buildingsGeometry(g: VenueGeometry, lights: Lights): THREE.BufferGeomet
   return geo
 }
 
-// ---------------------------------------------------------------- ground (landcover texture) + far ring
+// ---------------------------------------------------------------- near ground (landcover texture)
 function landTexture(g: VenueGeometry): THREE.DataTexture {
   const { n, green, water } = g.landcover
   const data = new Uint8Array(n * n * 4)
@@ -232,26 +257,14 @@ function groundGeometry(g: VenueGeometry): THREE.BufferGeometry {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   geo.setIndex(idx)
   geo.computeVertexNormals()
-  // far city ring beyond the baked square, at the mean edge height
-  let edge = 0
-  if (g.terrain) {
-    for (let k = 0; k < n; k++) edge += (g.terrain.h[k] + g.terrain.h[(n - 1) * n + k]) / (2 * n)
-  }
-  const ring = new THREE.RingGeometry(R * Math.SQRT2, 16000, 96, 1)
-    .rotateX(-Math.PI / 2)
-    .translate(0, edge - 0.5, 0)
-  ring.deleteAttribute('uv')
-  geo.deleteAttribute('uv')
-  const merged = mergeGeometries([geo, ring])
-  geo.dispose()
-  ring.dispose()
-  return merged ?? new THREE.BufferGeometry()
+  return geo
 }
 
 // ---------------------------------------------------------------- water
-function waterGeometry(g: VenueGeometry): THREE.BufferGeometry {
+/** triangulated water polygons as [x, z] triangles with their surface height */
+function waterTriangles(g: VenueGeometry): number[] {
   const W = g.water
-  const pos: number[] = []
+  const out: number[] = []
   let ring = 0
   let vert = 0
   for (let p = 0; p < W.polys.length; p++) {
@@ -271,12 +284,10 @@ function waterGeometry(g: VenueGeometry): THREE.BufferGeometry {
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(rings[0], rings.slice(1))) {
       const tri =
         upY(all[a].x, all[a].y, all[b].x, all[b].y, all[c].x, all[c].y) > 0 ? [a, b, c] : [a, c, b]
-      for (const t of tri) pos.push(all[t].x, y, all[t].y)
+      for (const t of tri) out.push(all[t].x, y, all[t].y)
     }
   }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  return geo
+  return out
 }
 
 // ---------------------------------------------------------------- roads & bridge decks (ribbons) + street/bridge lights
@@ -401,7 +412,7 @@ function roadsAndBridges(
     }
     start += n
   }
-  // bridges: deck ribbon with traffic, dark girders + piers, light strings along both edges
+  // bridges: deck ribbon with traffic, dark girders + piers, light strings along both edges, pier uplights
   const Bg = g.bridges
   const body: number[] = []
   const quad = (a: V3, b: V3, c: V3, d: V3): void => {
@@ -423,8 +434,8 @@ function roadsAndBridges(
       w / 2,
       rail ? 18 : 6,
       1.2,
-      () => (rail ? [0.6, 0.7, 1.0] : pal),
-      rail ? 1.2 : 1.6
+      () => (rail ? [0.3, 0.35, 0.5] : pal),
+      rail ? 1.2 : 1.5
     )
     let sinceP = 0
     for (let k = 1; k < n; k++) {
@@ -466,6 +477,7 @@ function roadsAndBridges(
             [cx + px * 1.5, y1 - 2.4, cz + pz * 1.5],
             [cx - px * 1.5, y1 - 2.4, cz - pz * 1.5]
           )
+          if (!rail) lights.add(cx, ground + 1.5, cz, WARM, 2.2) // pier uplight
         }
       }
     }
@@ -476,17 +488,77 @@ function roadsAndBridges(
   return { deck: rib.geometry(), body: bodyGeo }
 }
 
+// ---------------------------------------------------------------- trees (instanced canopies from the landcover mask)
+/** capsule [x1, z1, x2, z2, radius] (a disc when both ends coincide) */
+export type ClearZone = [number, number, number, number, number]
+function inCapsule(x: number, z: number, [ax, az, bx, bz, r]: ClearZone): boolean {
+  const dx = bx - ax
+  const dz = bz - az
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)))
+  return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < r * r
+}
+
+function buildTrees(g: VenueGeometry, cap: number, clear: ClearZone[]): THREE.InstancedMesh | null {
+  const { n, size, trees } = g.landcover
+  const cell = size / n
+  let dense = 0
+  let sparse = 0
+  for (let i = 0; i < n * n; i++) {
+    if (trees[i] > 200) dense++
+    else if (trees[i] > 50) sparse++
+  }
+  const want = dense * 0.8 + sparse * 0.28
+  if (!want) return null
+  const k = Math.min(1, cap / want)
+  const m = new THREE.Matrix4()
+  const q = new THREE.Quaternion()
+  const p = new THREE.Vector3()
+  const s = new THREE.Vector3()
+  const mats: number[] = []
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < n; j++) {
+      const t = trees[i * n + j]
+      if (!t) continue
+      const r = rnd(i * n + j)
+      const isDense = t > 200
+      if (r > (isDense ? 0.8 : 0.28) * k) continue
+      const x = (j + 0.5) * cell - size / 2 + (rnd(i * 7 + j * 13) - 0.5) * cell
+      const z = (i + 0.5) * cell - size / 2 + (rnd(i * 11 + j * 5) - 0.5) * cell
+      if (clear.some((c) => inCapsule(x, z, c))) continue
+      const h = isDense ? 8 + 6 * rnd(i + j * 3) : 5 + 4 * rnd(i + j * 3)
+      const rad = isDense ? 3.2 + 2 * rnd(i * 3 + j) : 2.4 + 1.6 * rnd(i * 3 + j)
+      m.compose(p.set(x, groundHeight(g, x, z) + h * 0.55, z), q, s.set(rad, h * 0.5, rad))
+      mats.push(...m.elements)
+    }
+  // 20-triangle canopy with sphere normals: smooth shading at a fraction of the cost; clumps come from the shader
+  const geo = new THREE.IcosahedronGeometry(1, 0)
+  geo.deleteAttribute('uv')
+  const pa = geo.getAttribute('position') as THREE.BufferAttribute
+  const na = geo.getAttribute('normal') as THREE.BufferAttribute
+  for (let i = 0; i < pa.count; i++) na.setXYZ(i, pa.getX(i), pa.getY(i), pa.getZ(i))
+  const inst = new THREE.InstancedMesh(geo, M.treeMaterial(), mats.length / 16)
+  inst.instanceMatrix.array.set(mats)
+  inst.instanceMatrix.needsUpdate = true
+  inst.computeBoundingSphere()
+  return inst
+}
+
 // ---------------------------------------------------------------- procedural hero landmarks
 type Level = { y: number; ring: Array<[number, number]> }
 
 /** lofted walls between rings (CCW in x,z maths orientation, equal length) + flat top cap; building-shader attributes */
-function loft(levels: Level[], height: number, kind: number, seed: number): THREE.BufferGeometry {
+function loft(
+  levels: Level[],
+  height: number,
+  kind: number,
+  seed: number,
+  base = levels[0].y
+): THREE.BufferGeometry {
   const pos: number[] = []
   const nor: number[] = []
   const uv: number[] = []
   const info: number[] = []
   const idx: number[] = []
-  const base = levels[0].y
   const vtx = (p: THREE.Vector3, n: THREE.Vector3, u: number): void => {
     pos.push(p.x, p.y, p.z)
     nor.push(n.x, n.y, n.z)
@@ -568,6 +640,12 @@ const circle = (r: number, m: number): Array<[number, number]> =>
     Math.sin((i / m) * Math.PI * 2) * r
   ])
 
+const lineMesh = (seg: number[], mat: THREE.LineBasicMaterial): THREE.LineSegments => {
+  const lg = new THREE.BufferGeometry()
+  lg.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3))
+  return new THREE.LineSegments(lg, mat)
+}
+
 function heroLandmark(
   L: Landmark,
   mat: THREE.Material,
@@ -577,58 +655,60 @@ function heroLandmark(
   const out: THREE.Object3D[] = []
   const y0 = L.y
   if (L.type === 'lotteTower') {
-    // 롯데월드타워: tapering rounded square (69 m base), 4 seams, open diagrid crown 497-555 m
+    // 롯데월드타워 (555 m): tapering rounded square, a seam down the middle of each face, open diagrid crown 497-555 m
     const H = L.height ?? 555
     const roof = 497
-    const half = (y: number): number => 34.5 * (1 - 0.58 * Math.pow(y / H, 1.4))
+    const half = (y: number): number => 35 * (1 - 0.56 * Math.pow(y / H, 1.35))
     const levels: Level[] = []
-    for (let k = 0; k <= 36; k++) {
-      const y = (k / 36) * roof
-      levels.push({ y: y0 + y, ring: place(L, superellipse(half(y), 48)) })
+    for (let k = 0; k <= 48; k++) {
+      const y = (k / 48) * roof
+      levels.push({ y: y0 + y, ring: place(L, superellipse(half(y), 64, 4.5)) })
     }
     out.push(new THREE.Mesh(loft(levels, roof, BuildingKind.Sleek, 0.37), mat))
     const seg: number[] = []
-    for (let k = 0; k < 12; k++) {
-      const ya = roof + (k / 12) * (H - roof)
-      const yb = roof + ((k + 1) / 12) * (H - roof)
-      const ra = place(L, superellipse(half(ya), 16))
-      const rb = place(L, superellipse(half(yb) * (k === 11 ? 0.2 : 1), 16))
-      for (let i = 0; i < 16; i++) {
-        const j = (i + (k % 2 ? 1 : 15)) % 16 // diagrid
+    const ringAt = (y: number, m: number, k = 1): Array<[number, number]> =>
+      place(L, superellipse(half(y) * k, m, 4.5))
+    for (let k = 0; k < 14; k++) {
+      // two staggered lattice layers taper to the tip
+      const ya = roof + (k / 14) * (H - roof)
+      const yb = roof + ((k + 1) / 14) * (H - roof)
+      const shrink = (y: number): number => 1 - 0.75 * Math.pow((y - roof) / (H - roof), 1.6)
+      const ra = ringAt(ya, 24, shrink(ya))
+      const rb = ringAt(yb, 24, shrink(yb))
+      for (let i = 0; i < 24; i++) {
+        const j = (i + (k % 2 ? 1 : 23)) % 24
         seg.push(ra[i][0], y0 + ya, ra[i][1], rb[j][0], y0 + yb, rb[j][1])
-        seg.push(ra[i][0], y0 + ya, ra[i][1], ra[(i + 1) % 16][0], y0 + ya, ra[(i + 1) % 16][1])
+        if (k % 2 === 0)
+          seg.push(ra[i][0], y0 + ya, ra[i][1], ra[(i + 1) % 24][0], y0 + ya, ra[(i + 1) % 24][1])
       }
     }
     for (const t of [0, 0.25, 0.5, 0.75]) {
-      for (let k = 0; k < 24; k++) {
-        const ya = (k / 24) * roof
-        const yb = ((k + 1) / 24) * roof
-        const a = place(L, [
-          [
-            Math.cos(t * Math.PI * 2) * (half(ya) + 0.4),
-            Math.sin(t * Math.PI * 2) * (half(ya) + 0.4)
-          ] as [number, number]
-        ])[0]
-        const b = place(L, [
-          [
-            Math.cos(t * Math.PI * 2) * (half(yb) + 0.4),
-            Math.sin(t * Math.PI * 2) * (half(yb) + 0.4)
-          ] as [number, number]
-        ])[0]
+      // the seams: lit slits running down each face, brightest near the top
+      for (let k = 0; k < 32; k++) {
+        const ya = (k / 32) * roof
+        const yb = ((k + 1) / 32) * roof
+        const pt = (y: number): [number, number] =>
+          place(L, [
+            [
+              Math.cos(t * Math.PI * 2) * (half(y) + 0.4),
+              Math.sin(t * Math.PI * 2) * (half(y) + 0.4)
+            ]
+          ])[0]
+        const a = pt(ya)
+        const b = pt(yb)
         seg.push(a[0], y0 + ya, a[1], b[0], y0 + yb, b[1])
+        if (k > 18 && k % 2 === 0) lights.add(a[0], y0 + ya, a[1], [0.4, 0.44, 0.5], 1.6)
       }
     }
-    const lg = new THREE.BufferGeometry()
-    lg.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3))
-    out.push(new THREE.LineSegments(lg, lineMat))
-    lights.add(L.x!, y0 + H + 1, L.z!, AVIATION, 7, 0.6, 0.1)
-    lights.add(L.x!, y0 + roof + 30, L.z!, [0.8, 0.9, 1.2], 20) // lantern glow inside the crown
+    out.push(lineMesh(seg, lineMat))
+    lights.add(L.x!, y0 + H + 1, L.z!, AVIATION, 4, 0.6, 0.1)
+    lights.add(L.x!, y0 + roof + 25, L.z!, [0.38, 0.42, 0.5], 22) // lantern glow inside the crown
   } else if (L.type === 'tower63') {
-    // 63빌딩: gold glass, elongated hexagon plan that narrows toward the top
+    // 63빌딩 (249 m): gold glass, slim elongated plan narrowing toward the top, stepped crown + mast
     const H = L.height ?? 249
-    const hex = (y: number): Array<[number, number]> => {
-      const l = (74 - 34 * (y / H)) / 2
-      const d = 15
+    const hex = (y: number, k = 1): Array<[number, number]> => {
+      const l = ((74 - 32 * (y / H)) / 2) * k
+      const d = 15 * Math.min(1, k + 0.1)
       return [
         [l, 0],
         [l - 9, d],
@@ -638,37 +718,60 @@ function heroLandmark(
         [l - 9, -d]
       ]
     }
-    const levels = [0, H * 0.5, H].map((y) => ({ y: y0 + y, ring: place(L, hex(y)) }))
-    out.push(new THREE.Mesh(loft(levels, H, BuildingKind.Gold, 0.63), mat))
-    lights.add(L.x!, y0 + H + 1, L.z!, AVIATION, 6, 0.6, 0.4)
+    const body = [0, H * 0.5, H * 0.92].map((y) => ({ y: y0 + y, ring: place(L, hex(y)) }))
+    out.push(new THREE.Mesh(loft(body, H, BuildingKind.Gold, 0.63, y0), mat))
+    const crown = [
+      { y: y0 + H * 0.92, ring: place(L, hex(H * 0.92, 0.86)) },
+      { y: y0 + H * 0.97, ring: place(L, hex(H * 0.97, 0.86)) }
+    ]
+    out.push(new THREE.Mesh(loft(crown, H, BuildingKind.Gold, 0.64, y0), mat))
+    const mast = [0, 1, 2].map((k) => ({
+      y: y0 + H * 0.97 + k * 7,
+      ring: place(L, circle(1.2 - k * 0.4, 8))
+    }))
+    out.push(new THREE.Mesh(loft(mast, H + 14, BuildingKind.Dim, 0.1, y0), mat))
+    lights.add(L.x!, y0 + H + 15, L.z!, AVIATION, 3.5, 0.6, 0.4)
   } else if (L.type === 'nSeoulTower') {
-    // N서울타워: lathe profile, observation drum at ~124-146 m, antenna mast to 236.7 m
+    // N서울타워 (236.7 m on the summit): podium, slim shaft, stacked observation drums, antenna mast
+    const Ht = L.height ?? 236.7
+    const podium = [
+      { y: y0 - 2, ring: place(L, circle(17, 32)) },
+      { y: y0 + 11, ring: place(L, circle(17, 32)) }
+    ]
+    out.push(new THREE.Mesh(loft(podium, 11, BuildingKind.Culture, 0.44, y0), mat))
     const prof: Array<[number, number]> = [
-      [7.5, 0],
-      [6, 10],
+      [7.5, 11],
+      [6, 20],
       [5, 60],
       [4.6, 118],
-      [14, 124],
-      [16, 130],
+      [13, 122],
+      [15.5, 126],
+      [16, 131],
+      [15.5, 136],
       [16, 140],
       [12, 146],
       [11, 152],
-      [5, 156],
-      [3, 165],
-      [2.2, 195],
+      [6.5, 155],
+      [3.2, 162],
+      [2.6, 185],
+      [1.6, 205],
       [1.0, 225],
-      [0.4, L.height ?? 236.7]
+      [0.4, Ht]
     ]
-    const levels = prof.map(([r, y]) => ({ y: y0 + y, ring: place(L, circle(r, 20)) }))
-    out.push(new THREE.Mesh(loft(levels, L.height ?? 236.7, BuildingKind.Floodlit, 0.21), mat))
-    lights.add(L.x!, y0 + (L.height ?? 236.7) + 0.5, L.z!, AVIATION, 6, 0.6, 0.7)
-    lights.add(L.x!, y0 + 135, L.z!, [0.6, 0.5, 1.6], 60) // glow around the drum
+    const levels = prof.map(([r, y]) => ({ y: y0 + y, ring: place(L, circle(r, 24)) }))
+    out.push(new THREE.Mesh(loft(levels, Ht, BuildingKind.Floodlit, 0.21, y0), mat))
+    for (const y of [126, 136])
+      for (const [x, z] of place(L, circle(16.4, 24)))
+        lights.add(x, y0 + y, z, [0.5, 0.42, 0.3], 1.4)
+    lights.add(L.x!, y0 + Ht + 0.5, L.z!, AVIATION, 3.5, 0.6, 0.7)
+    lights.add(L.x!, y0 + 160, L.z!, AVIATION, 2.5, 0, 0)
+    lights.add(L.x!, y0 + 134, L.z!, [0.22, 0.18, 0.5], 46) // glow around the drum
   }
   return out
 }
 
 function archBridge(L: Landmark, lights: Lights): THREE.BufferGeometry {
-  // 한강대교 남측 구간: repeated steel tied arches over both carriageways
+  // 한강대교 남측 구간: repeated steel tied arches over each carriageway, braced between the twin ribs
   const [ax, az] = L.a!
   const [bx, bz] = L.b!
   const len = Math.hypot(bx - ax, bz - az)
@@ -678,35 +781,41 @@ function archBridge(L: Landmark, lights: Lights): THREE.BufferGeometry {
   const dx = (bx - ax) / len
   const dz = (bz - az) / len
   const half = (L.width ?? 16) / 2
-  const tubes: THREE.BufferGeometry[] = []
+  const parts: THREE.BufferGeometry[] = []
+  const strut = (a: THREE.Vector3, b: THREE.Vector3, r: number): void => {
+    const d = new THREE.Vector3().subVectors(b, a)
+    const g = new THREE.CylinderGeometry(r, r, d.length(), 4, 1, true)
+    g.applyQuaternion(
+      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize())
+    )
+    g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+    parts.push(g)
+  }
+  const rib = (i: number, s: number, side: number): THREE.Vector3 => {
+    const d = (i + s) * span
+    return new THREE.Vector3(
+      ax + dx * d - dz * half * side,
+      L.y + rise * 4 * s * (1 - s),
+      az + dz * d + dx * half * side
+    )
+  }
   for (let i = 0; i < n; i++) {
     for (const side of [1, -1]) {
       const pts: THREE.Vector3[] = []
       for (let k = 0; k <= 16; k++) {
-        const s = k / 16
-        const d = (i + s) * span
-        const x = ax + dx * d - dz * half * side
-        const z = az + dz * d + dx * half * side
-        const y = L.y + rise * 4 * s * (1 - s)
-        pts.push(new THREE.Vector3(x, y, z))
-        if (k % 2 === 0) lights.add(x, y + 0.8, z, [1.5, 1.25, 0.85], 2)
-        if (k > 0 && k < 16 && k % 2 === 0) tubes.push(hanger(x, L.y, z, y))
+        const p = rib(i, k / 16, side)
+        pts.push(p)
+        if (k % 2 === 0) lights.add(p.x, p.y + 0.9, p.z, [0.6, 0.5, 0.36], 1.4)
+        if (k > 0 && k < 16 && k % 2 === 0) strut(new THREE.Vector3(p.x, L.y, p.z), p, 0.14) // hangers
       }
-      tubes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, 0.7, 6, false))
+      parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, 0.75, 5, false))
     }
+    for (const s of [0.3, 0.42, 0.5, 0.58, 0.7]) strut(rib(i, s, 1), rib(i, s, -1), 0.3) // top bracing
   }
-  const flat = tubes.map((t) => t.deleteAttribute('uv').deleteAttribute('normal').toNonIndexed())
+  const flat = parts.map((t) => t.deleteAttribute('uv').deleteAttribute('normal').toNonIndexed())
   const g = mergeGeometries(flat)
-  tubes.concat(flat).forEach((t) => t.dispose())
+  parts.concat(flat).forEach((t) => t.dispose())
   return g ?? new THREE.BufferGeometry()
-}
-
-function hanger(x: number, y0: number, z: number, y1: number): THREE.BufferGeometry {
-  return new THREE.CylinderGeometry(0.12, 0.12, Math.max(0.1, y1 - y0), 4, 1, true).translate(
-    x,
-    (y0 + y1) / 2,
-    z
-  )
 }
 
 function fountain(L: Landmark, s: M.SharedUniforms): THREE.Points {
@@ -737,25 +846,29 @@ function fountain(L: Landmark, s: M.SharedUniforms): THREE.Points {
   return p
 }
 
-function hill(L: Landmark): THREE.BufferGeometry {
-  const sg = L.sigma ?? 500
-  const g = new THREE.PlaneGeometry(sg * 7, sg * 7, 40, 40).rotateX(-Math.PI / 2)
-  const p = g.attributes.position as THREE.BufferAttribute
-  for (let i = 0; i < p.count; i++) {
-    const r2 = p.getX(i) ** 2 + p.getZ(i) ** 2
-    p.setY(i, (L.height ?? 200) * Math.exp(-r2 / (2 * sg * sg)) - 3)
-  }
-  return g.translate(L.x!, L.y, L.z!)
+// ---------------------------------------------------------------- assembly
+export interface BuildOptions {
+  /** night sky dome (default true) */
+  sky?: boolean
+  /** 'high' (default): planar river reflections, trees, full far-field density */
+  quality?: VenueQuality
+  /** keep these capsules free of trees: audience viewpoints with their sight line to the show, launch pads */
+  clear?: ClearZone[]
 }
 
-// ---------------------------------------------------------------- assembly
-export function buildVenueObject(g: VenueGeometry, opts: { sky?: boolean } = {}): VenueObject {
-  const shared: M.SharedUniforms = { uTime: { value: 0 }, uScale: { value: 800 } }
+export function buildVenueObject(g: VenueGeometry, opts: BuildOptions = {}): VenueObject {
+  const quality = opts.quality ?? 'high'
+  const shared: M.SharedUniforms = {
+    uTime: { value: 0 },
+    uScale: { value: 800 },
+    uGlow: { value: 1 }
+  }
   const group = new THREE.Group()
   group.name = `venue:${g.id}`
   const lights = new Lights()
   const land = landTexture(g)
-  const textures = [land]
+  const textures: THREE.Texture[] = [land]
+  const heavy: THREE.Object3D[] = []
   const add = (o: THREE.Object3D, name: string, order = 0): void => {
     o.name = name
     o.renderOrder = order
@@ -769,7 +882,43 @@ export function buildVenueObject(g: VenueGeometry, opts: { sky?: boolean } = {})
     add(sky, 'sky', -1000)
   }
   add(new THREE.Mesh(groundGeometry(g), M.groundMaterial(shared, land, g.radius)), 'ground')
-  add(new THREE.Mesh(waterGeometry(g), M.waterMaterial(shared)), 'water')
+
+  // river: planar reflection of the whole scene (incl. drones) on 'high', shader-only on 'low' / hill venues
+  let reflector: Reflector | null = null
+  const wt = waterTriangles(g)
+  if (quality === 'high' && !g.terrain && wt.length) {
+    // Reflector expects its plane in local XY (normal +z): store (x, -z, y) and rotate -90° about x
+    const xy = new Float32Array(wt.length)
+    for (let i = 0; i < wt.length; i += 3) {
+      xy[i] = wt[i]
+      xy[i + 1] = -wt[i + 2]
+      xy[i + 2] = 0
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(xy, 3))
+    reflector = new Reflector(geo, {
+      textureWidth: 1024,
+      textureHeight: 512,
+      clipBias: 0.002,
+      shader: M.reflectiveWaterShader
+    })
+    reflector.rotation.x = -Math.PI / 2
+    ;(reflector.material as THREE.ShaderMaterial).fog = true
+    const refl = reflector
+    const render = refl.onBeforeRender
+    refl.onBeforeRender = function (renderer, scene, camera, geometry, material, grp) {
+      const hidden = heavy.filter((o) => o.visible)
+      hidden.forEach((o) => (o.visible = false)) // the far field / trees barely show in the river: skip them
+      render.call(this, renderer, scene, camera, geometry, material, grp)
+      hidden.forEach((o) => (o.visible = true))
+    }
+    add(refl, 'water')
+  } else {
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(wt, 3))
+    add(new THREE.Mesh(geo, M.waterMaterial(shared)), 'water')
+  }
+
   const bmat = M.buildingMaterial(shared)
   add(new THREE.Mesh(buildingsGeometry(g, lights), bmat), 'buildings')
   const { deck, body } = roadsAndBridges(g, lights)
@@ -779,27 +928,38 @@ export function buildVenueObject(g: VenueGeometry, opts: { sky?: boolean } = {})
     'bridge-structure'
   )
 
-  const lineMat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.1, 1.2, 1.5) })
-  const archMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 0.6, 0.38) })
+  const trees = buildTrees(g, quality === 'high' ? 20000 : 5000, opts.clear ?? [])
+  if (trees) {
+    add(trees, 'trees')
+    heavy.push(trees)
+  }
+
+  const lineMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.5, 0.55, 0.65) })
+  const archMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.48, 0.32) })
   const farMat = M.buildingMaterial(shared, false)
   const farLines = new THREE.LineBasicMaterial({
-    color: new THREE.Color(1.1, 1.2, 1.5),
+    color: new THREE.Color(0.5, 0.55, 0.65),
     fog: false
   })
   for (const L of g.landmarks) {
     if (L.type === 'archBridge') add(new THREE.Mesh(archBridge(L, lights), archMat), 'arch-bridge')
     else if (L.type === 'rainbowFountain') add(fountain(L, shared), 'rainbow-fountain', 2)
-    else heroLandmark(L, bmat, lights, lineMat).forEach((o) => add(o, L.type))
+    else if (L.type === 'loft' && L.levels) {
+      const lv = L.levels.map((l) => ({ y: L.y + l.y, ring: l.ring }))
+      add(
+        new THREE.Mesh(loft(lv, L.height ?? 30, L.kind ?? BuildingKind.Panel, 0.5, L.y), bmat),
+        'loft'
+      )
+    } else heroLandmark(L, bmat, lights, lineMat).forEach((o) => add(o, L.type))
   }
   for (const L of g.far) {
-    if (L.type === 'hill')
-      add(new THREE.Mesh(hill(L), new THREE.MeshBasicMaterial({ color: 0x05060b })), 'far-hill')
-    else heroLandmark(L, farMat, lights, farLines).forEach((o) => add(o, `far-${L.type}`))
+    if (L.type === 'lotteTower' || L.type === 'tower63' || L.type === 'nSeoulTower')
+      heroLandmark(L, farMat, lights, farLines).forEach((o) => add(o, `far-${L.type}`)) // iconic: kept out of the haze
   }
 
   const lg = lights.geometry()
   add(new THREE.Points(lg, M.lightsMaterial(shared)), 'lights', 1)
-  if (g.terrain === null) {
+  if (!reflector && g.terrain === null) {
     const refl = new THREE.Points(lg, M.lightReflectionMaterial(shared, land, g.radius, 0))
     refl.frustumCulled = false
     add(refl, 'light-reflections', 1)
@@ -807,9 +967,20 @@ export function buildVenueObject(g: VenueGeometry, opts: { sky?: boolean } = {})
 
   return {
     group,
-    update(time, pxScale) {
+    uniforms: shared,
+    heavy,
+    update(time, pxScale, buffer) {
       shared.uTime.value = time
       shared.uScale.value = pxScale
+      if (reflector) {
+        ;(reflector.material as THREE.ShaderMaterial).uniforms.uTime.value = time
+        if (buffer) {
+          const rt = reflector.getRenderTarget()
+          const w = Math.max(256, Math.round(buffer.x * 0.38)) // ripples blur the reflection anyway
+          const h = Math.max(256, Math.round(buffer.y * 0.38))
+          if (rt.width !== w || rt.height !== h) rt.setSize(w, h)
+        }
+      }
     },
     dispose() {
       const mats = new Set<THREE.Material>()
@@ -820,6 +991,7 @@ export function buildVenueObject(g: VenueGeometry, opts: { sky?: boolean } = {})
       })
       mats.forEach((m) => m.dispose())
       textures.forEach((t) => t.dispose())
+      reflector?.dispose()
     }
   }
 }

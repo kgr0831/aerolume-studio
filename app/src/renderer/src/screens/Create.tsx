@@ -6,7 +6,7 @@ import { analyzeImage, analyzeVideo, textToTarget, svgToTarget, type Pipeline, t
 import { TEMPLATES, templateTarget, type TemplateId } from '@renderer/core/show'
 import { useStudio } from '@renderer/state/store'
 import { targetThumb } from '@renderer/state/demo'
-import { Badge, Button, IconButton, Section, Segmented, Toggle, cx, ease, spring } from '@renderer/ui/kit'
+import { Badge, Button, IconButton, Section, Segmented, Slider, Toggle, cx, ease, spring } from '@renderer/ui/kit'
 import { toast } from '@renderer/shell/Shell'
 
 type Source = { kind: 'image' | 'video'; name: string; blob: Blob; url: string } | null
@@ -16,28 +16,32 @@ export function Create(): React.JSX.Element {
   const [source, setSource] = useState<Source>(null)
   const [pipeline, setPipeline] = useState<Pipeline>('auto')
   const [depth, setDepth] = useState(true)
+  const [lineDetail, setLineDetail] = useState(0.5)
   const [view, setView] = useState<'overlay' | 'points' | 'depth'>('overlay')
   const [points, setPoints] = useState<PromptPoint[]>([])
   const [result, setResult] = useState<ShapeTarget | null>(null)
   const [busy, setBusy] = useState<{ stage: string; progress: number } | null>(null)
   const [text, setText] = useState('')
   const abort = useRef<AbortController | null>(null)
+  const detailTimer = useRef<number>(0)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const run = async (src: Source, opts: { pipeline: Pipeline; points?: PromptPoint[] }): Promise<void> => {
+  const run = async (src: Source, opts: { pipeline: Pipeline; points?: PromptPoint[]; lineDetail?: number }): Promise<void> => {
     if (!src) return
     abort.current?.abort()
     const ac = (abort.current = new AbortController())
     setBusy({ stage: '분석 준비', progress: 0 })
     try {
       if (src.kind === 'video') {
-        const seq = await analyzeVideo(src.blob, { pipeline: opts.pipeline, depth, fps: 6, maxFrames: 24, signal: ac.signal, onProgress: (p) => setBusy(p) })
+        const seq = await analyzeVideo(src.blob, { pipeline: opts.pipeline, depth, lineDetail, fps: 6, maxFrames: 24, signal: ac.signal, onProgress: (p) => setBusy(p) })
         seq.frames.forEach((f, i) => addKeyframe({ name: `${src.name} #${i + 1}`, target: f.target, thumb: targetThumb(f.target), hold: 0, mode: 'fill' }))
         toast('success', `영상 ${seq.frames.length}프레임을 장면으로 추가했습니다`, `추적 ${seq.tracks?.length ?? 0}개 · ${seq.frames[0]?.target.meta.pipeline}`)
         setResult(seq.frames[0]?.target ?? null)
       } else {
-        const t = await analyzeImage(src.blob, { pipeline: opts.pipeline, points: opts.points, depth, signal: ac.signal, onProgress: (p) => setBusy(p) })
+        const t = await analyzeImage(src.blob, { pipeline: opts.pipeline, points: opts.points, depth, lineDetail: opts.lineDetail ?? lineDetail, signal: ac.signal, onProgress: (p) => setBusy(p) })
         setResult(t)
+        const warn = (t.meta as { warning?: string }).warning
+        if (warn) toast('warn', 'AI 모델을 쓰지 못해 대체 처리했습니다', warn)
       }
     } catch (e) {
       if (!ac.signal.aborted) toast('error', 'CV 분석 실패', e instanceof Error ? e.message : String(e))
@@ -60,10 +64,24 @@ export function Create(): React.JSX.Element {
     run(s, { pipeline })
   }
 
+  const isLines = (t: ShapeTarget): boolean => /:(ink|lines|edges)/.test(t.meta.pipeline)
   const accept = (): void => {
     if (!result) return
-    addKeyframe({ name: source?.name ?? (text || '장면'), target: result, thumb: targetThumb(result), mode: result.points.some((p) => p.z !== 0) ? 'volume' : 'fill' })
-    toast('success', '장면에 추가했습니다', `후보점 ${result.points.length.toLocaleString()}개 · ${result.meta.pipeline}`)
+    // strokes stay in the drawing plane: depth would scatter the lines
+    const mode = isLines(result) ? 'fill' : result.points.some((p) => p.z !== 0) ? 'volume' : 'fill'
+    const first = useStudio.getState().keyframes.length === 0
+    addKeyframe({ name: source?.name ?? (text || '장면'), target: result, thumb: targetThumb(result), mode })
+    let extra = ''
+    if (first && isLines(result)) {
+      // line art reads well only with dense drones along the strokes: use the shape's safe capacity (capped)
+      const st = useStudio.getState()
+      const cap = Math.min(1200, Math.floor(st.capacity(st.keyframes.length - 1) / 10) * 10)
+      if (cap >= 20 && cap !== st.droneCount) {
+        st.set({ droneCount: cap })
+        extra = cap > st.droneCount ? ` · 선이 촘촘하도록 드론 ${cap}대로 늘림` : ` · 안전 간격 확보를 위해 드론 ${cap}대로 조정`
+      }
+    }
+    toast('success', '장면에 추가했습니다', `후보점 ${result.points.length.toLocaleString()}개 · ${result.meta.pipeline}${extra}`)
   }
 
   useEffect(() => () => abort.current?.abort(), [])
@@ -181,10 +199,10 @@ export function Create(): React.JSX.Element {
           <div className="grid grid-cols-1 gap-1.5">
             {(
               [
-                ['auto', '자동', '투명 배경 → 피사체 → 고전 순으로 선택'],
+                ['auto', '자동', '일러스트 → 라인아트 · 투명 배경 → 피사체 → 고전'],
                 ['subject', '피사체 분할', 'SAM 2.1 자동 박스 프롬프트'],
                 ['prompt', '클릭 분할', '캔버스 클릭: 포함 / Alt+클릭: 제외'],
-                ['lineart', '라인아트', '피사체 내부 엣지 + 외곽선'],
+                ['lineart', '라인아트 (선 따기)', '그림의 선을 그대로 따라 그리기'],
                 ['classic', '고전 (모델 없음)', 'Otsu · 모폴로지 · Suzuki–Abe 윤곽']
               ] as Array<[Pipeline, string, string]>
             ).map(([id, label, hint]) => (
@@ -198,6 +216,21 @@ export function Create(): React.JSX.Element {
             ))}
           </div>
           <Toggle label="깊이 추정 (Depth Anything V2) → 입체 편대" checked={depth} onChange={(v) => (setDepth(v), source && run(source, { pipeline, points }))} />
+          {(pipeline === 'lineart' || pipeline === 'auto') && (
+            <Slider
+              label="선 디테일 (굵은 외곽선 ↔ 머리결·주름)"
+              value={lineDetail}
+              min={0}
+              max={1}
+              step={0.05}
+              format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => {
+                setLineDetail(v)
+                clearTimeout(detailTimer.current)
+                detailTimer.current = window.setTimeout(() => source && run(source, { pipeline, points, lineDetail: v }), 250)
+              }}
+            />
+          )}
           {points.length > 0 && (
             <Button size="sm" variant="ghost" icon={X} onClick={() => (setPoints([]), source && run(source, { pipeline: 'auto' }))}>
               클릭 {points.length}개 지우기
@@ -214,6 +247,8 @@ export function Create(): React.JSX.Element {
               <Row k="후보점" v={result.points.length.toLocaleString()} />
               <Row k="윤곽" v={`${result.contours.length}개`} />
               <Row k="깊이" v={result.points.some((p) => p.z !== 0) ? '있음 (volume 가능)' : '평면'} />
+              {isLines(result) && <Row k="선" v={`${result.contours.length}개 획`} />}
+              {(result.meta as { warning?: string }).warning && <div className="rounded-md border border-warn/40 bg-warn-soft text-warn px-2.5 py-2 text-[11px] leading-[16px]">{(result.meta as { warning?: string }).warning}</div>}
             </div>
           ) : (
             <div className="space-y-2">
@@ -317,7 +352,20 @@ function AnalysisView({ source, result, view, busy, points, onClick }: { source:
     c.width = result.width
     c.height = result.height
     g.clearRect(0, 0, c.width, c.height)
-    if (view === 'overlay' && result.mask) {
+    const strokes = /:(ink|lines|edges)/.test(result.meta.pipeline)
+    if (view === 'overlay' && strokes) {
+      // line art: draw the traced strokes themselves (open polylines) over the image
+      g.strokeStyle = '#8af0ff'
+      g.lineWidth = Math.max(1.5, result.width / 600)
+      g.lineJoin = g.lineCap = 'round'
+      g.shadowColor = '#3fe3ff'
+      g.shadowBlur = 6
+      for (const ct of result.contours) {
+        g.beginPath()
+        ct.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+        g.stroke()
+      }
+    } else if (view === 'overlay' && result.mask) {
       const img = g.createImageData(result.width, result.height)
       for (let i = 0; i < result.mask.length; i++)
         if (result.mask[i]) {

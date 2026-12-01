@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
 import type { Venue } from '@shared/types'
 import { geoFrame, haversine, latLonToLocal, localToLatLon } from '@renderer/core/geo/projection'
 import { decodeVenueFile, groundHeight, type VenueFile } from '@renderer/core/geo/venueData'
@@ -81,7 +82,9 @@ describe('baked venues', () => {
       expect(b.polys.reduce((s, n) => s + n, 0)).toBe(b.rings.length)
       expect(b.rings.reduce((s, n) => s + n, 0) * 2).toBe(b.xz.length)
       expect(b.height.length).toBe(b.polys.length)
-      expect(Math.min(...b.height)).toBeGreaterThanOrEqual(3)
+      expect(b.base.length).toBe(b.polys.length)
+      expect(b.height.every((h, i) => h > b.base[i])).toBe(true) // building:part bases sit below their tops
+      expect(g.landcover.trees.length).toBe(g.landcover.n ** 2)
       expect(g.roads.lines.reduce((s, n) => s + n, 0) * 2).toBe(g.roads.xz.length)
       expect(g.bridges.y.length * 2).toBe(g.bridges.xz.length)
       let max = 0
@@ -134,5 +137,53 @@ describe('three.js build', () => {
       expect(ms, `${v.id} build ${ms.toFixed(0)} ms`).toBeLessThan(5000)
       obj.dispose()
     }
+  })
+})
+
+describe('Seoul far field', () => {
+  const far = JSON.parse(readFileSync(resolve(DIR, 'far/seoul-far.json'), 'utf-8'))
+
+  it('covers ~20 km around every venue and stays small', () => {
+    expect(
+      readFileSync(resolve(DIR, 'far/seoul-far.json')).length +
+        readFileSync(resolve(DIR, 'far/seoul-far.webp')).length
+    ).toBeLessThan(8e6)
+    for (const v of index) {
+      const [x, , z] = latLonToLocal(geoFrame(far.center.lat, far.center.lon), v.lat, v.lon)
+      expect(far.half - Math.max(Math.abs(x), Math.abs(z)), v.id).toBeGreaterThan(18000)
+    }
+  })
+
+  it('builds terrain + instanced blocks in a venue frame (DEM has the mountains)', async () => {
+    const { buildFarObject } = await import('@renderer/core/geo/farField')
+    const { bytes, i16 } = await import('@renderer/core/geo/venueData')
+    const b = far.buildings
+    const ff = {
+      center: far.center,
+      half: far.half,
+      dem: { n: far.dem.n, h: i16(far.dem.h) },
+      raster: new THREE.DataTexture(new Uint8Array(4), 1, 1),
+      buildings: {
+        count: b.count,
+        unit: b.unit,
+        x: i16(b.x),
+        z: i16(b.z),
+        w: bytes(b.w),
+        d: bytes(b.d),
+        rot: bytes(b.rot),
+        h: bytes(b.h),
+        kind: bytes(b.kind)
+      }
+    }
+    expect(ff.dem.h.reduce((m, v) => Math.max(m, v), 0)).toBeGreaterThan(600) // 북한산 836 m / 관악산 632 m
+    const g = decodeVenueFile(file('nodeul'))
+    const u = { uTime: { value: 0 }, uScale: { value: 1 }, uGlow: { value: 1 } }
+    const high = buildFarObject(ff, g, u, 'high')
+    const low = buildFarObject(ff, g, u, 'low')
+    const blocks = (o: THREE.Object3D): number =>
+      (o.getObjectByName('far-blocks') as THREE.InstancedMesh).count
+    expect(blocks(high)).toBeGreaterThan(20000)
+    expect(blocks(low)).toBeLessThan(blocks(high))
+    expect(high.getObjectByName('far-terrain')).toBeTruthy()
   })
 })

@@ -4,9 +4,7 @@
 import type { RGB, ShapeTarget } from '../../../../shared/types'
 import {
   alphaMask,
-  canny,
   cleanMask,
-  components,
   edgeStrength,
   morph,
   thresholdMask,
@@ -106,26 +104,8 @@ export function pickSubject(
   return { mask: best.mask, from: 'sam' }
 }
 
-/** Line-art strokes: Canny edges (optionally inside a dilated subject mask, plus its outline), specks removed. */
-export function lineArt(img: Img, subject?: Mask | null): Mask {
-  const { width: w, height: h } = img
-  const e = canny(img)
-  if (subject) {
-    const roi = morph(subject, w, h, 2, 'dilate')
-    const inner = morph(subject, w, h, 1, 'erode')
-    for (let i = 0; i < e.length; i++)
-      e[i] = (e[i] && roi[i]) || (subject[i] && !inner[i]) ? 255 : 0
-  }
-  const cc = components(e, w, h, 255, 8)
-  const min = Math.max(6, Math.round(Math.max(w, h) / 100))
-  for (let i = 0; i < e.length; i++) if (e[i] && cc.areas[cc.labels[i]] < min) e[i] = 0
-  return e
-}
-
 export interface SampleOpts {
   maxPoints?: number
-  /** stroke mode (line art): sample the mask pixels themselves with blue noise, no interior fill */
-  lines?: boolean
   /** per-pixel relative depth (larger = closer), same size as the image */
   depth?: Float32Array | Uint8Array | null
   /** per-pixel importance 0..1 for interior weights; computed from Sobel if omitted */
@@ -160,20 +140,17 @@ export function sampleTarget(img: Img, mask: Mask, o: SampleOpts): Sampled {
   for (let i = 0; i < mask.length; i++) if (mask[i]) area++
   const perim = raw.reduce((s, b) => s + b.points.length, 0)
   const zOf = depthNormaliser(mask, o.depth)
-  const edges = o.lines ? null : (o.edges ?? edgeStrength(img))
+  const edges = o.edges ?? edgeStrength(img)
 
-  let s = o.spacing ?? (o.lines ? Math.max(1, area / max) : solveSpacing(area, perim, max))
+  let s = o.spacing ?? solveSpacing(area, perim, max)
   let pts: number[] = []
   let wts: number[] = []
   for (let iter = 0; iter < 30; iter++) {
     pts = []
     wts = []
-    if (o.lines) blueNoise(mask, w, h, s, pts)
-    else {
-      outline(raw, s / 2, pts)
-      for (let i = 0; i < pts.length; i += 2) wts.push(1)
-      interior(mask, w, h, s, pts)
-    }
+    outline(raw, s / 2, pts)
+    for (let i = 0; i < pts.length; i += 2) wts.push(1)
+    interior(mask, w, h, s, pts)
     if (pts.length / 2 <= max) break
     s *= 1.12
   }
@@ -184,13 +161,13 @@ export function sampleTarget(img: Img, mask: Mask, o: SampleOpts): Sampled {
     const y = pts[i + 1]
     const p =
       Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x)))
-    const e = edges ? edges[p] : 1
+    const e = edges[p]
     points.push({
       x: (x - box.cx) / box.size,
       y: -(y - box.cy) / box.size,
       z: zOf(p),
       color: [data[p * 4] / 255, data[p * 4 + 1] / 255, data[p * 4 + 2] / 255] as RGB,
-      w: k < wts.length ? wts[k] : o.lines ? 0.5 + 0.5 * e : 0.15 + 0.85 * e
+      w: k < wts.length ? wts[k] : 0.15 + 0.85 * e
     })
   }
   return {
@@ -258,34 +235,6 @@ function interior(mask: Mask, w: number, h: number, s: number, out: number[]): v
       if (mask[i] && !band[i]) out.push(x, y)
     }
   }
-}
-
-/** Greedy Poisson-disk subsample of mask pixels (raster order), min distance s. */
-function blueNoise(mask: Mask, w: number, h: number, s: number, out: number[]): void {
-  const cell = s / Math.SQRT2
-  const gw = Math.ceil(w / cell) + 1
-  const gh = Math.ceil(h / cell) + 1
-  const grid = new Int32Array(gw * gh).fill(-1)
-  const s2 = s * s
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      if (!mask[y * w + x]) continue
-      const gx = Math.floor(x / cell)
-      const gy = Math.floor(y / cell)
-      let ok = true
-      for (let j = Math.max(0, gy - 2); ok && j <= Math.min(gh - 1, gy + 2); j++)
-        for (let i = Math.max(0, gx - 2); i <= Math.min(gw - 1, gx + 2); i++) {
-          const q = grid[j * gw + i]
-          if (q >= 0 && (out[q] - x) ** 2 + (out[q + 1] - y) ** 2 < s2) {
-            ok = false
-            break
-          }
-        }
-      if (ok) {
-        grid[gy * gw + gx] = out.length
-        out.push(x, y)
-      }
-    }
 }
 
 /** Relative depth -> z in [-0.5, 0.5] using the 2nd..98th percentile inside the mask (robust to outliers). */
