@@ -11,6 +11,11 @@ const isMac = process.platform === 'darwin'
 app.commandLine.appendSwitch('force_high_performance_gpu')
 // machines without a usable GPU (VMs, remote desktops) fall back to software WebGL instead of a blank 3D view
 app.commandLine.appendSwitch('enable-unsafe-swiftshader')
+// AEROLUME_SOFTWARE_GL=1: render with SwiftShader (CPU) even where the GPU process cannot start (macOS VMs, CI)
+if (process.env.AEROLUME_SOFTWARE_GL) {
+  app.commandLine.appendSwitch('use-angle', 'swiftshader')
+  app.commandLine.appendSwitch('ignore-gpu-blocklist')
+}
 // Team workspace: projects live in a folder the user picks (e.g. a OneDrive / Dropbox / NAS share) so a team
 // shares one project list; default is a private folder in userData. Settings persist in userData/settings.json.
 const settingsFile = (): string => join(app.getPath('userData'), 'settings.json')

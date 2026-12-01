@@ -1,5 +1,7 @@
 # Aerolume Studio — Wireflow & Interaction Spec v1.0
 
+> **v2 (2026-12-01, current):** real-screen wireflow with flows, motion notes and the v2 tokens: `docs/design/wireflow-v2/` (regenerate with `make_wireflow.py`), Figma file C2IuWJImsJIDtL8BAwfubM node 27-337. Screens alone: nodes 22-337 to 26-337. Glow/glass items below were removed in the v2 taste pass.
+
 > Figma: https://www.figma.com/design/C2IuWJImsJIDtL8BAwfubM. The originally targeted file `gP3oF6jC6iKWGgfH1lZOV1` is read-only for this account (View seat), so the work lives in this new file.
 > Design tokens: `app/src/renderer/src/styles/tokens.css`. Components and visual rules: `docs/design/DESIGN_SYSTEM.md`.
 > All durations and easings below are token names: `400 ms glide` = `var(--duration-slow) var(--ease-glide)`, and in JS `M.dur.slow`, `M.ease.glide` (see §5).

@@ -45,7 +45,9 @@ jobs:
           # 1st launch: skip onboarding (stored in the app's localStorage)
           AEROLUME_SNAPSHOT=$PWD/mac-onboarding.png AEROLUME_SNAPSHOT_DELAY=6000 \
           AEROLUME_SNAPSHOT_JS="localStorage.setItem('onboarded','1')" "$BIN"
-          # 2nd launch: run the Seoul demo in the 3D simulator, assert from inside the app
+          # 2nd launch: run the Seoul demo in the 3D simulator, assert from inside the app.
+          # The Intel runner is a VM with no usable GPU: render the 3D view with SwiftShader (CPU) there.
+          if [ "$(uname -m)" != "arm64" ]; then export AEROLUME_SOFTWARE_GL=1; fi
           AEROLUME_SNAPSHOT=$PWD/mac-seoul-demo.png AEROLUME_SNAPSHOT_OUT=$PWD/mac-smoke.json AEROLUME_SNAPSHOT_DELAY=35000 \
           AEROLUME_SNAPSHOT_JS="(async()=>{const a=window.__aerolume;await a.loadSeoulDemo();a.useStudio.setState({screen:'simulate',playing:true});a.clock.t=60;await new Promise(r=>setTimeout(r,4000));const s=a.useStudio.getState();return {arch:navigator.userAgent,platform:window.api.platform,drones:s.plan&&s.plan.droneCount,duration:s.plan&&s.plan.duration,violations:s.metrics&&s.metrics.violations.length,minSeparation:s.metrics&&s.metrics.minSeparation,sites:s.siteIds,info:await window.api.appInfo()}})()" "$BIN"
           cat mac-smoke.json
